@@ -1,0 +1,16 @@
+{
+  "_": "The ONLY intended differences between the HTML page and the DSW page (EBL Workbench/DSW-PLUGIN-PLAN.md §4). gd1-identity.js prints this list on every run. Add an entry only with a reason; lifted limits (plan §3, C1-C9) land here as they are ported. Everything below so far is RUN-dependent (it differs between two loads of the same page), not build-dependent.",
+  "text": [
+    { "pattern": "\\d[\\d.,]*\\s?ms\\b", "as": "<ms>", "why": "computation times differ between any two runs, even of the same page" },
+    { "pattern": "\\d{1,2}[:.]\\d{2}[:.]\\d{2}( [AP]M)?", "as": "<clock>", "why": "the autosave stamp shows the wall-clock time" },
+    { "pattern": "area:[a-z]+_[a-z0-9]+", "as": "area:<id>", "why": "the demo's device areas get fresh random ids on every load" }
+  ],
+  "regions": [
+    { "selector": "#exStatus", "why": "the Exposure status line prints the computation time in ms" },
+    { "selector": "#exProfInfo", "why": "the cut-line readout prints the computation time in ms" },
+    { "selector": "#stSave", "why": "the autosave stamp shows the wall-clock time" }
+  ],
+  "elements": [
+    { "selector": "#exStatus, #exProfInfo, #stSave", "prop": "box", "why": "these readouts are as wide as their timing/clock text" }
+  ]
+}

@@ -1,0 +1,71 @@
+// Bundles src/ui/main.js with esbuild and inlines it into template.html → one self-contained HTML
+// file that runs offline from file:// (DESIGN.md D1).
+//
+// node_modules are kept OUTSIDE Dropbox, in %LOCALAPPDATA%\ulam-build\node_modules (shared with
+// the ulam and salmonella sims: esbuild@0.24.0). A local ebl-workbench-src/node_modules wins.
+//
+//   node build.js                       → ../EBL Workbench.html
+//   node build.js out1.html out2.html   → those files instead
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const MODULES = [
+  path.join(here, 'node_modules'),
+  path.join(process.env.LOCALAPPDATA || '', 'ulam-build', 'node_modules'),
+].filter((p) => fs.existsSync(p));
+if (!MODULES.length) {
+  console.error('no node_modules found; run:  mkdir %LOCALAPPDATA%\\ulam-build && cd /d %LOCALAPPDATA%\\ulam-build && npm install esbuild@0.24.0');
+  process.exit(1);
+}
+const require = createRequire(path.join(MODULES[0], 'noop.js'));
+const esbuild = require('esbuild');
+
+const minify = !process.argv.includes('--dev');
+const outs = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+// --dsw=<path>: the same bundle built for the DSW plugin (native core first, workers as
+// fallback; EBL Workbench/DSW-PLUGIN-PLAN.md). Built in the same run, with the same stamp.
+const dswOuts = process.argv.slice(2).filter((a) => a.startsWith('--dsw=')).map((a) => a.slice(6));
+if (!outs.length && !dswOuts.length) outs.push(path.join(here, '..', 'EBL Workbench.html'));
+const STAMP = new Date().toISOString().slice(0, 16).replace('T', ' ');
+
+// The exposure worker is bundled first and handed to the page as a string; the page starts it
+// from a Blob URL, which works from file:// as well.
+const worker = esbuild.buildSync({
+  entryPoints: [path.join(here, 'src/workers/exposure.worker.js')],
+  bundle: true, format: 'iife', minify, target: ['es2020'], legalComments: 'none',
+  nodePaths: MODULES, write: false, logLevel: 'warning',
+});
+const mcWorker = esbuild.buildSync({
+  entryPoints: [path.join(here, 'src/workers/mc.worker.js')],
+  bundle: true, format: 'iife', minify, target: ['es2020'], legalComments: 'none',
+  nodePaths: MODULES, write: false, logLevel: 'warning',
+});
+const tpl = fs.readFileSync(path.join(here, 'template.html'), 'utf8');
+function page(backend) {
+  const result = esbuild.buildSync({
+    entryPoints: [path.join(here, 'src/ui/main.js')],
+    bundle: true, format: 'iife', minify, target: ['es2020'], legalComments: 'none',
+    nodePaths: MODULES, write: false, logLevel: 'warning',
+    define: {
+      __BUILD_DATE__: JSON.stringify(STAMP),
+      __BACKEND__: JSON.stringify(backend),
+      __WORKER_SRC__: JSON.stringify(worker.outputFiles[0].text),
+      __MC_WORKER_SRC__: JSON.stringify(mcWorker.outputFiles[0].text),
+    },
+  });
+  const js = result.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
+  // replacer function: the bundle may contain $` / $' sequences that String.replace would expand
+  return tpl.replace('<!--BUNDLE-->', () => '<script>\n' + js + '\n</script>');
+}
+for (const [list, backend] of [[outs, 'html'], [dswOuts, 'dsw']]) {
+  if (!list.length) continue;
+  const html = page(backend);
+  for (const o of list) {
+    fs.mkdirSync(path.dirname(path.resolve(o)), { recursive: true });
+    fs.writeFileSync(o, html);
+    console.log('wrote', path.resolve(o), (html.length / 1024).toFixed(0) + ' KB', backend === 'dsw' ? '(DSW)' : '');
+  }
+}

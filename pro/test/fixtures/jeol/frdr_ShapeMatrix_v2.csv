@@ -1,0 +1,121 @@
+Version,wrtest Ver 1.018 (2022 02/21)       Copyright (c) 2010, 2020 JEOL Ltd.
+Estimation result file,"frdr_ShapeMatrix_v2.csv"
+Date of creation,10/05/26 09:35:07
+
+Machine type,9500FS
+Layer count,1
+Magazine file name,"/home/eb0/jeoleb/job/1preex/frdr/frdr_ShapeMatrix_v2.mgn"
+Schedule file name,"/home/eb0/jeoleb/job/1preex/frdr/frdr_ShapeMatrix_v2.sdf"
+Magazine name,"WAFER"
+SUBDEF increment (pm),250
+
+Total time,0:43:16
+Exposure time,0:21:42
+Stage movement time,0:00:29
+INITIAL CALIB time,0:04:10
+CYCLIC CALIB time,0:01:21
+CHIPAL time,0:00:00
+Data transfer time,0:00:00
+Warmup time,0:00:00
+SETWFR time,0:00:00
+Material transport time,0:15:30
+Character exposure time,0:00:00
+Stage movement count,39
+INITIAL CALIB count,1
+CYCLIC CALIB count,5
+Chipal count,0
+HSC transfer size total,2907762
+
+LAYER,1
+Port No.,0
+Shelf No.,6
+Multi holder,3C
+
+Jobdeck file name,"/home/eb0/jeoleb/job/1preex/frdr/frdr_ShapeMatrix_v2.jdf"
+Layer No.,1
+Jobdeck name,WAFER
+Material size(nm),76200000
+EXPMODE,2
+
+Total time(Layer),0:43:16
+Exposure time,0:21:42
+Stage movement time,0:00:29
+INITIAL CALIB time,0:04:10
+CYCLIC CALIB time,0:01:21
+CHIPAL time,0:00:00
+Data transfer time,0:00:00
+Warmup time,0:00:00
+SETWFR time,0:00:00
+Material transport time,0:15:30
+Character exposure time,0:00:00
+Cassette preprocessing time,0:00:10
+Cassette ending time,0:00:00
+Stage movement count,39
+HSC transfer size total,2907762
+INITIAL CALIB count,1
+CYCLIC CALIB count,5
+Chipal count,0
+
+Wrting Mode,Mask writing
+MATERIAL,Wafer
+Standard current (nA),13.2000
+Area sens. (uC/cm^2),1000.000
+Scan step count,50
+Shot time by calculation (psec.),118371
+
+DEMAG,OFF
+Calibration condition name,"12na_ap6"
+Cassette prepare calibration count,4
+Cassette prepare calibration No.,GETSCL
+Cassette prepare calibration No.,SETSCL
+Cassette prepare calibration No.,TEMP
+Cassette prepare calibration No.,CURRNT
+Compulsion calibration count,0
+Cassette ending calibration count,2
+Cassette ending calibration No.,SETSCL
+Cassette ending calibration No.,TEMP
+
+Path count,1
+Cassette pattern count,1
+
+PATTERN,1
+Pattern No.,1
+Pattern name,"/home/eb0/jeoleb/pattern/nanolabv30/frdr_ShapeMatrix_v2.v30"
+ID name,"frdr_ShapeMatrix_v2.v30"
+Field count(pattern),39
+Exposure field count,39
+Multi,1
+Gather,1
+Overlap,1
+Exposure chip count,1
+Shot shift count,1
+Figure count(HSC),124870
+Figure count(SPA),456431
+Shot count,12683097276
+
+PATH,1
+Path No.,1
+Path name,DRF5M
+PATH total time,0:27:35
+Waiting time for exposure,0:00:00
+Data transfer time,0:00:00
+Preparation time,0:00:00
+Wating time for data transfer,0:00:00
+INITIAL CALIB time,0:04:10
+#CURRNT,0:00:10
+#HEIMAP,0:04:00
+CYCLIC CALIB count,5
+CYCLIC CALIB time,0:01:21
+#CURRNT,0:00:50,1Min.-field,5
+#DRIFT,0:00:30,1Min.-field,5
+#TEMP,0:00:01,1Min.-field,5
+Exposure time,0:21:42
+Character exposure time,0:00:00
+Stage movement time,0:00:23
+
+Magazine ending
+Material transport time,0:00:00
+Ending total,0:00:00
+
+Port No. on cassette shelf,0
+Cassette shelf No. on stage,6

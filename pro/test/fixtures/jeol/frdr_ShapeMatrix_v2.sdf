@@ -1,0 +1,20 @@
+MAGAZIN	'WAFER'
+
+
+#6 									; Auto Stocker shelf number
+%3C                           			; Cassette slot
+
+JDF     'frdr_ShapeMatrix_v2',1           		; Jdf file name and layer used
+ACC 100                       			; Acceleration voltage of the tool (fixed and in units of kV)
+
+CALPRM '12na_ap6'            			; Condition file used for the exposure
+DEFMODE 2 								; Deflectors used during exposure (fixed)
+FFOCUS                    				; Automatic adjustment of focus at each writing field based on HEIMAP (if not there will use only the HEIMAP points)
+
+RESIST 1000                    			; Base dose used (in units of µC/cm2)
+SHOT A,50                    			; Beam pitch (in units of 0.25nm)
+
+OFFSET(0,0)   					; Offset the position of the patern distribution defined in the jdf
+
+
+END 6

@@ -1,0 +1,8 @@
+node_modules/
+*.old*.dll
+pro/test/out/
+pro/test/usertest/*
+!pro/test/usertest/session.js
+pro/desktop/bin/
+.DS_Store
+Thumbs.db
