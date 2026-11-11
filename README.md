@@ -27,6 +27,7 @@ the source each one was built from is in the DEX history (the release text gives
 | `tutorial/` | the scripts that record the tutorial videos |
 | `projects/` | example projects (`.ebw.json`) |
 | `docs/notes/` | handovers, work logs and task lists from the development |
+| `reference/` | the course simulators the physics (g0) and Fab (g5) gates compare against |
 | `legacy/pattern-transfer/` | "EBL Pattern Transfer", the older HTML process-flow simulator, taken off the DEX site at the same time |
 
 ## Working copy
