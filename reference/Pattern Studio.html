@@ -1,0 +1,2211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Pattern Studio</title>
+<style>
+  :root { --fg:#111; --muted:#666; --border:#ddd; --bg:#fff; --accent:#0a5; }
+  html, body { margin:0; padding:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif; }
+  h1 { font-size:20px; margin:16px 0 2px; }
+  .wrap { max-width:1560px; margin:0 auto; padding:16px; }
+  .grid { display:grid; grid-template-columns:340px 1fr; gap:16px; align-items:start; }
+  .panel { border:1px solid var(--border); border-radius:12px; padding:12px; background:#fff; margin-bottom:12px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .btn { border:1px solid #ccc; background:#fff; color:#000; padding:6px 10px; border-radius:8px; cursor:pointer; font:inherit; }
+  .btn:hover { background:#f3f3f3; }
+  .btn:disabled { opacity:.4; cursor:default; }
+  .btn.primary { background:#000; color:#fff; border-color:#000; }
+  .btn.primary:hover { background:#333; }
+  .btn.active { background:#000; color:#fff; border-color:#000; }
+  .label { font-size:12px; color:var(--muted); display:flex; align-items:center; gap:4px; }
+  .field { width:100%; border:1px solid #ccc; border-radius:8px; padding:6px 8px; font:inherit; box-sizing:border-box; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .three { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; }
+  .hint { font-size:12px; color:#777; }
+  .section-title { font-weight:600; margin-bottom:8px; display:flex; align-items:center; gap:6px; }
+  .canvas-wrap { position:relative; border:1px solid var(--border); border-radius:12px; overflow:hidden; background:#fff; }
+  canvas { display:block; }
+  #heat { image-rendering: pixelated; }
+  #overlay, #events { position:absolute; left:0; top:0; }
+  #events { touch-action:none; }
+  svg { display:block; width:100%; height:220px; }
+  .legend-swatch { width:12px; height:12px; display:inline-block; border:1px solid #aaa; margin-right:6px; vertical-align:middle; }
+  .toolbar { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:10px 0 12px; }
+  .toolbar .sep { width:1px; height:22px; background:#ddd; margin:0 4px; }
+  .btn.tool { min-width:82px; }
+
+  /* question-mark help chips */
+  .q { display:inline-flex; align-items:center; justify-content:center; width:15px; height:15px; border-radius:50%;
+       border:1px solid #bbb; color:#555; background:#fafafa; font-size:10px; font-weight:700; cursor:help; user-select:none; flex:none; }
+  .q:hover { background:#000; color:#fff; border-color:#000; }
+  #tip { position:fixed; z-index:9000; display:none; max-width:320px; background:#111; color:#fff; border-radius:8px;
+         padding:9px 11px; font-size:12px; line-height:1.4; box-shadow:0 6px 24px rgba(0,0,0,.28); }
+  #tip b { color:#8fd; }
+
+  /* modal */
+  .modal-back { position:fixed; inset:0; background:rgba(0,0,0,.35); z-index:9500; display:none; align-items:center; justify-content:center; }
+  .modal-back.show { display:flex; }
+  .modal { background:#fff; border-radius:14px; padding:18px 20px; max-width:760px; max-height:84vh; overflow:auto; box-shadow:0 20px 60px rgba(0,0,0,.35); }
+  .modal h2 { margin:0 0 10px; font-size:18px; }
+  .modal h3 { margin:16px 0 6px; font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:#888; }
+  .keytab { width:100%; border-collapse:collapse; font-size:13px; }
+  .keytab td { padding:4px 8px; border-bottom:1px solid #f0f0f0; vertical-align:top; }
+  .keytab td:first-child { white-space:nowrap; width:210px; }
+  kbd { background:#f4f4f4; border:1px solid #ddd; border-bottom-width:2px; border-radius:4px; padding:1px 5px; font:11px/1.4 ui-monospace,Consolas,monospace; }
+
+  /* context menu */
+  #ctxMenu { position:fixed; z-index:9400; display:none; background:#fff; border:1px solid #ccc; border-radius:10px;
+             box-shadow:0 10px 30px rgba(0,0,0,.2); padding:4px; min-width:200px; }
+  #ctxMenu div.item { padding:6px 12px; border-radius:6px; cursor:pointer; font-size:13px; }
+  #ctxMenu div.item:hover { background:#000; color:#fff; }
+  #ctxMenu div.item.disabled { opacity:.35; pointer-events:none; }
+  #ctxMenu div.sepm { height:1px; background:#eee; margin:4px 2px; }
+  .pill { font-size:11px; background:#eef; border:1px solid #ccd; border-radius:10px; padding:1px 7px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Pattern Studio</h1>
+  <div class="hint">Double-Gaussian PSF &middot; rectangles, circles &amp; polygons &middot; fuse, rotate, resize &middot; one-click proximity correction &middot; 2D heat map + 3D dose histogram.</div>
+
+  <div class="toolbar">
+    <span style="font-size:12px; color:#666;">Tool</span>
+    <button class="btn tool" id="toolSelect">Select</button>
+    <button class="btn tool" id="toolRect">Rectangle</button>
+    <button class="btn tool" id="toolCircle">Circle</button>
+    <button class="btn tool" id="toolPoly">Polygon</button>
+    <span class="q" data-tip="<b>Tool</b><br>The tool decides one thing only: what a <b>drag on empty space</b> does.<br><br><b>Select</b> — drags a rubber-band box round shapes.<br><b>Rectangle / Circle / Polygon</b> — draws that shape.<br><br>Everything else works the same in every tool: click a shape to select it, <kbd>Shift</kbd>+click to add or remove, drag a shape to move it, drag a corner to reshape. Keys <kbd>1</kbd>–<kbd>4</kbd> switch tools, <kbd>Esc</kbd> goes back to Select.">?</span>
+    <span id="toolHint" class="hint" style="min-width:250px;"></span>
+    <span class="sep"></span>
+    <button class="btn primary" id="btnHelp">Controls?</button>
+    <span class="sep"></span>
+    <button class="btn" id="btnFuse">Fuse</button>
+    <button class="btn" id="btnSplit">Un-fuse</button>
+    <button class="btn" id="btnDuplicate">Duplicate</button>
+    <button class="btn" id="btnDelete">Delete</button>
+    <button class="btn" id="btnDeleteAll">Delete all</button>
+    <span class="sep"></span>
+    <button class="btn" id="btnUndo">Undo</button>
+    <button class="btn" id="btnRedo">Redo</button>
+    <span class="sep"></span>
+    <button class="btn" id="btnFit">Fit view</button>
+    <button class="btn" id="btnResetView">Reset view</button>
+    <span class="sep"></span>
+    <button class="btn" id="btn3D">3D view</button>
+    <label class="row" style="gap:5px; font-size:12px;">
+      <input type="checkbox" id="snapEnable"><span>Snap to grid</span>
+      <span class="q" data-tip="<b>Snap to grid</b><br>When on, every corner you draw, move or resize lands on the nearest drawing-grid node (grid spacing is set under <i>Drawing Aids</i>).<br><br>Toggle quickly with <kbd>G</kbd>.">?</span>
+    </label>
+  </div>
+
+  <div class="grid">
+    <!-- ================= LEFT COLUMN ================= -->
+    <div class="col">
+
+      <div class="panel">
+        <div class="section-title">View &amp; Dose</div>
+        <div class="two">
+          <div>
+            <div class="label">Nominal dose (µC/cm²) <span class="q" data-tip="<b>Nominal dose</b><br>The dose assigned to every <i>new</i> shape you draw, in µC/cm².<br><br>It does not change shapes that already exist — select a shape and use the <i>Dose</i> field (or right-click &rarr; Set dose) for those.">?</span></div>
+            <input class="field" id="nominalDose" type="number" value="100" step="1">
+          </div>
+          <div>
+            <div class="label">Zoom (µm/px) <span class="q" data-tip="<b>Zoom</b><br>Width of one screen pixel in microns. Smaller = more magnified.<br><br>You can also zoom with the <b>mouse wheel</b> over the map; it zooms around the cursor. Pan with <kbd>Alt</kbd>+drag or the middle mouse button.">?</span></div>
+            <input class="field" id="mpp" type="number" value="0.2" step="0.02" min="0.002" max="5">
+          </div>
+        </div>
+        <div class="two" style="margin-top:8px;">
+          <div>
+            <div class="label">Heat step (px) <span class="q" data-tip="<b>Heat step</b><br>Size of one heat-map block in screen pixels. The dose is evaluated once per block.<br><br>Small = sharper but slower; large = coarse but fast. 3–5 px is a good compromise while drawing.">?</span></div>
+            <input class="field" id="heatStep" type="number" value="4" step="1" min="1" max="20">
+          </div>
+          <div>
+            <div class="label">Heat max dose <span class="q" data-tip="<b>Heat max dose</b><br>Dose value mapped to the top of the colour bar (µC/cm²). Everything above it is clipped to the last colour.<br><br>Lower it to reveal faint backscatter tails; raise it if the map saturates.">?</span></div>
+            <input class="field" id="heatMax" type="number" value="200" step="5">
+          </div>
+        </div>
+        <div class="two" style="margin-top:8px;">
+          <div>
+            <div class="label">Colormap <span class="q" data-tip="<b>Colormap</b><br>Colour scale of the 2D heat map, the 3D histogram and the correction preview.<br><br>White&rarr;Red reads like a resist exposure; Viridis is perceptually uniform and best for judging small differences.">?</span></div>
+            <select class="field" id="heatCmap">
+              <option value="wred" selected>White→Red</option>
+              <option value="gray">Grayscale</option>
+              <option value="viridis">Viridis-like</option>
+              <option value="bwr">Blue↔Red</option>
+            </select>
+          </div>
+          <div>
+            <div class="label">Map shows <span class="q" data-tip="<b>Map shows</b><br>Which field is painted on the map (and in 3D):<br><b>Delivered (with PSF)</b> — what the resist actually receives, design blurred by the double-Gaussian point-spread function. <i>This is the default.</i><br><b>Designed (no PSF)</b> — the raw drawn pattern, no scattering.<br><b>Writing dose (after PC)</b> — the corrected dose the tool should write.<br><b>Delivered (after PC)</b> — what the resist receives once the correction is written.<br><b>Correction factor</b> — writing dose ÷ design dose.<br><br>The last three need a <i>Proximity Correction</i> run first.">?</span></div>
+            <select class="field" id="heatSource">
+              <option value="delivered_pre" selected>Delivered (with PSF)</option>
+              <option value="designed">Designed (no PSF)</option>
+              <option value="write_after">Writing dose (after PC)</option>
+              <option value="delivered_after">Delivered (after PC)</option>
+              <option value="correction">Correction factor</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="section-title">PSF Parameters <span class="q" data-tip="<b>Double-Gaussian PSF</b><br>The energy deposited by one shot is modelled as a narrow forward-scattering Gaussian (width &alpha;) plus a broad backscattering Gaussian (width &beta;) weighted by &eta;:<br><br>f(r) &prop; 1/(1+&eta;) &middot; G<sub>&alpha;</sub>(r) + &eta;/(1+&eta;) &middot; G<sub>&beta;</sub>(r)<br><br>Everything on the map and in the profile is your pattern convolved with this kernel.">?</span></div>
+        <div class="two">
+          <div>
+            <div class="label">Acceleration (keV) <span class="q" data-tip="<b>Beam energy</b><br>Higher energy &rarr; tighter forward scattering (&alpha; shrinks) but much deeper, wider backscattering (&beta; grows as roughly E<sup>1.5</sup>).<br><br>That is why 100 keV gives crisp edges but long-range proximity effects.">?</span></div>
+            <input class="field" id="keV" type="number" value="100" min="10" max="200" step="5">
+          </div>
+          <div>
+            <div class="label">Substrate <span class="q" data-tip="<b>Substrate</b><br>Scales &alpha; and &beta; for the backscattering strength of the material. Heavier substrates (GaAs) backscatter more and further than Si.">?</span></div>
+            <select class="field" id="substrate">
+              <option>Si</option>
+              <option>GaAs</option>
+              <option>Sapphire</option>
+              <option>PMMA_on_Si</option>
+            </select>
+          </div>
+          <div>
+            <div class="label">η (backscatter weight) <span class="q" data-tip="<b>&eta;</b><br>Ratio of backscattered to forward-scattered energy. &eta;=0 means no proximity effect at all; &eta;&asymp;0.7 is typical for Si at 100 keV.<br><br>Raise it and watch isolated features fade while dense areas over-expose.">?</span></div>
+            <input class="field" id="eta" type="number" step="0.05" min="0" max="1" value="0.7">
+          </div>
+          <div>
+            <div class="label">α (nm) <span class="q" data-tip="<b>&alpha;</b> — forward-scattering width (read-only, derived from beam energy and substrate). It sets how soft the edge of a feature is.">?</span></div>
+            <input class="field" id="alphaOut" type="number" value="8" readonly>
+          </div>
+          <div>
+            <div class="label">β (nm) <span class="q" data-tip="<b>&beta;</b> — backscattering range (read-only, derived from beam energy and substrate). It sets how far a shape dumps dose into its neighbours: the proximity range.">?</span></div>
+            <input class="field" id="betaOut" type="number" value="30000" readonly>
+          </div>
+        </div>
+        <div class="hint" style="margin-top:6px;">Fixpoint (Si, 100 keV): α=8 nm, β=30 µm, η=0.7.</div>
+      </div>
+
+      <div class="panel">
+        <div class="section-title">Drawing Aids</div>
+        <div class="two">
+          <div>
+            <div class="label">Grid spacing (µm) <span class="q" data-tip="<b>Grid spacing</b><br>Distance between the faint grid lines, and the step used by <i>Snap to grid</i> and by the arrow-key nudge.">?</span></div>
+            <input class="field" id="gridUm" type="number" value="1.0" step="0.1" min="0.05">
+          </div>
+          <div>
+            <div class="label">Major every <span class="q" data-tip="<b>Major every</b><br>Every N-th grid line is drawn darker, so you can count distance quickly.">?</span></div>
+            <input class="field" id="gridMajor" type="number" value="5" step="1" min="2">
+          </div>
+        </div>
+        <div class="row" style="margin-top:8px;">
+          <label class="row" style="gap:6px;">
+            <input type="checkbox" id="fixedEnable">
+            <span style="font-size:12px;">Fixed size</span>
+          </label>
+          <span class="q" data-tip="<b>Fixed size</b><br>When on, a plain drag stamps a rectangle of exactly W &times; L instead of a free rubber-band box. Useful for arrays of identical features.<br><br>Shift-drag (circle) and Ctrl-drag (polygon) ignore this.">?</span>
+        </div>
+        <div class="two" style="margin-top:6px;">
+          <div>
+            <div class="label">W (µm)</div>
+            <input class="field" id="fixedW" type="number" value="1.0" step="0.1" min="0.01">
+          </div>
+          <div>
+            <div class="label">L (µm)</div>
+            <input class="field" id="fixedL" type="number" value="1.0" step="0.1" min="0.01">
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="section-title">Selection <span class="q" data-tip="<b>Selection</b><br>Click a shape — anywhere on it — to select it. <kbd>Shift</kbd>+click adds or removes shapes; a rubber-band box round several at once comes from the <b>Select</b> tool, from <kbd>Shift</kbd>+drag or from a <b>right-drag</b>; <kbd>Ctrl</kbd>+<kbd>A</kbd> takes everything.<br><br>Anything selected moves, nudges and deletes together — drag any one of their edges and the whole selection follows.<br><br>With two or more selected, <b>Fuse</b> merges them into one object with a single uniform dose — overlaps are counted once, exactly like a real union of write fields.">?</span></div>
+        <div id="selInfo" class="hint">Nothing selected. Click a shape's edge to select it.</div>
+        <div id="selEditor" style="display:none;">
+          <div class="label" style="margin-top:4px;">Target dose (µC/cm²) <span class="q" data-tip="<b>Target dose of the selection</b><br>The dose the pattern <i>asks</i> for — the green design curve. For a fused object it is shared by all members.<br><br>What the beam actually writes can differ once you press <i>Apply to shapes</i> after a proximity correction; editing this field discards that correction, since it was solved for the old target.">?</span></div>
+          <input class="field" id="selDose" type="number" step="1">
+          <div class="hint" id="selGeom" style="margin-top:6px;"></div>
+          <div class="row" style="margin-top:8px;">
+            <button class="btn" id="btnEditGeom">Size &amp; rotation…</button>
+            <button class="btn" id="btnUnselect">Unselect</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="section-title">Readout <span class="q" data-tip="<b>Readout</b><br>Live dose under the mouse pointer: the designed value, the delivered value including the PSF, and their ratio. Move the cursor over the map — nothing to click.">?</span></div>
+        <div id="inspectBox" class="hint">Move the pointer over the map.</div>
+      </div>
+    </div>
+
+    <!-- ================= RIGHT COLUMN ================= -->
+    <div class="col">
+      <div class="canvas-wrap" style="width:1152px; height:648px; margin-bottom:12px;">
+        <canvas id="heat" width="1152" height="648"></canvas>
+        <canvas id="overlay" width="1152" height="648"></canvas>
+        <canvas id="events" width="1152" height="648"></canvas>
+      </div>
+
+      <div class="panel">
+        <div class="row" style="justify-content:space-between; margin-bottom:6px;">
+          <div class="section-title" style="margin:0;">Line Profile
+            <span class="q" data-tip="<b>Line profile</b><br>Dose sampled along the black line on the map. Drag the round <b>end handles</b> to move the ends, or the square <b>middle handle</b> to slide the whole line.<br><br><b>Green solid</b> — designed dose.<br><b>Green dashed</b> — the target the correction solver was given.<br><b>Black</b> — delivered dose with the PSF, before correction.<br><b>Red</b> — delivered dose after proximity correction. A good correction puts the red curve on top of the green one.">?</span>
+          </div>
+          <div class="hint"><span class="legend-swatch" style="background:#2a7;"></span>Design &nbsp; <span class="legend-swatch" style="background:#2a7"></span>Target raster (dashed) &nbsp; <span class="legend-swatch" style="background:#000;"></span>Delivered &nbsp; <span class="legend-swatch" style="background:#d13;"></span>Corrected delivered</div>
+        </div>
+        <svg id="chart" viewBox="0 0 1152 220" preserveAspectRatio="none" aria-label="Dose profile chart">
+          <rect x="0" y="0" width="1152" height="220" fill="#fff" stroke="#ddd" />
+          <g id="chartContent"></g>
+        </svg>
+      </div>
+
+      <!-- Proximity Correction Panel -->
+      <div class="panel">
+        <div class="section-title">Proximity Correction
+          <span class="q" data-tip="<b>Proximity correction</b><br>Solves for the <i>writing</i> dose map whose convolution with the double-Gaussian PSF reproduces your designed pattern. The solver is a regularised Wiener deconvolution on a raster — the standard raster PEC approach.<br><br>Press the button once; the parameters below stay live and a re-press recomputes. Any change to the pattern, the view or the PSF invalidates the result.">?</span>
+        </div>
+        <div class="row" style="gap:14px; align-items:flex-end;">
+          <div style="width:110px;">
+            <div class="label">Regularisation λ <span class="q" data-tip="<b>Regularisation &lambda;</b> (the Wiener constant K)<br>Trades correction strength against ringing and dose spikes.<br><br>Large &lambda; (0.1–1) deliberately under-corrects: the red curve stays well below the green one. &lambda;&asymp;0.01 lands the delivered dose almost exactly on target. Below ~0.005 you gain nothing and start amplifying the sharpest frequencies.<br><br>Watch the red curve in the profile as you change it — that is the whole lesson.">?</span></div>
+            <input class="field" id="pcLambda" type="number" step="0.001" value="0.01">
+          </div>
+          <div style="width:110px;">
+            <div class="label">Raster size <span class="q" data-tip="<b>Raster size</b><br>Side length, in cells, of the square grid the correction is solved on. 256 is a good default; 512+ resolves fine features but the FFT gets slow.<br><br>The raster always covers exactly the visible map area.">?</span></div>
+            <select class="field" id="pcGrid">
+              <option>128</option><option>192</option><option selected>256</option><option>512</option><option>1024</option>
+            </select>
+          </div>
+          <div style="width:150px;">
+            <div class="label">Edge handling <span class="q" data-tip="<b>Edge handling</b><br>The FFT assumes the pattern repeats. <b>Wrap</b> is fast but dose leaks from one edge of the view to the opposite one. <b>Pad &times;2</b> surrounds the view with empty space first — slower (4&times; the FFT) but correct near the borders.">?</span></div>
+            <select class="field" id="pcEdge">
+              <option value="wrap" selected>Wrap (fast)</option>
+              <option value="pad2">Pad ×2 (safer)</option>
+            </select>
+          </div>
+          <div style="width:120px;">
+            <div class="label">Max dose (clip) <span class="q" data-tip="<b>Max dose</b><br>Hard upper limit on the writing dose, in µC/cm². The solver clips to it — the status line reports what fraction of the raster hit the ceiling.<br><br>A lot of clipping means the requested pattern cannot be corrected at this &lambda;.">?</span></div>
+            <input class="field" id="pcMax" type="number" step="10" value="1000">
+          </div>
+          <div style="flex:1"></div>
+          <button class="btn primary" id="pcCompute">Proximity Correction</button>
+          <button class="btn" id="pcApply">Apply to shapes <span class="q" data-tip="<b>Apply to shapes</b><br>Gives each shape a single <i>writing</i> dose — the average of the corrected raster inside it. That is the single-dose-per-shape approximation most pattern generators can actually write.<br><br>The shape's <b>target</b> dose is left alone, so the green design curve keeps showing what you asked for while the black delivered curve shows what this approximation really achieves. Corrected shapes are labelled <i>100 → 158 written</i> on the map.">?</span></button>
+          <button class="btn" id="pcClear" disabled>Clear correction <span class="q" data-tip="<b>Clear correction</b><br>Throws away the per-shape writing doses, so every shape is written at its target dose again — the uncorrected case.<br><br>Toggle it against <i>Apply</i> to see how much the correction bought you.">?</span></button>
+          <button class="btn" id="pcExport">Export <span class="q" data-tip="<b>Export</b><br>Downloads the corrected writing-dose raster, the delivered raster and the target as JSON, together with the geometry and PSF used.">?</span></button>
+        </div>
+        <div class="hint" id="pcStatus" style="margin-top:8px;">Idle — press <b>Proximity Correction</b>.</div>
+        <div class="canvas-wrap" id="pcWrap" style="width:1152px; height:648px; margin-top:8px; display:none;">
+          <canvas id="pcCanvas" width="1152" height="648"></canvas>
+          <canvas id="pcLegend" width="250" height="260" style="position:absolute; right:12px; top:12px;"></canvas>
+        </div>
+      </div>
+
+      <!-- 3D Panel -->
+      <div class="panel" id="panel3D" style="display:none;">
+        <div class="section-title">3D Dose Histogram
+          <span class="q" data-tip="<b>3D view</b><br>The field selected under <i>Map shows</i>, drawn as a 3D histogram over the visible area.<br><br><b>Left-drag</b> rotate &middot; <b>Right-drag</b>, <b>middle-drag</b> or <kbd>Shift</kbd>+drag pan &middot; <b>Wheel</b> zoom.">?</span>
+        </div>
+        <div class="row" style="gap:14px; align-items:flex-end; margin-bottom:8px;">
+          <div style="width:190px;">
+            <div class="label">Shows <span class="q" data-tip="<b>3D field</b><br>Which field the columns represent. Independent of the 2D map, so you can keep the map on <i>Delivered</i> while the 3D view shows the <i>Writing dose</i>, or vice versa.<br><br><b>Same as map</b> follows the <i>Map shows</i> setting on the left.<br><br>The three corrected fields need a <i>Proximity Correction</i> run first; until then they fall back to the delivered dose.">?</span></div>
+            <select class="field" id="d3source">
+              <option value="map" selected>Same as map</option>
+              <option value="designed">Designed (no PSF)</option>
+              <option value="delivered_pre">Delivered (with PSF)</option>
+              <option value="write_after">Writing dose (after PC)</option>
+              <option value="delivered_after">Delivered (after PC)</option>
+              <option value="correction">Correction factor</option>
+            </select>
+          </div>
+          <div style="width:170px;">
+            <div class="label">Target overlay <span class="q" data-tip="<b>Target overlay</b><br>Draws the <i>designed</i> dose as a translucent green skin floating over the columns, so you can see at a glance where the delivered dose falls short of target and where it overshoots.<br><br><b>Surface</b> — translucent plates.<br><b>Lines</b> — just the outlines, so nothing is hidden.<br><b>Surface + lines</b> — both.<br><br>Green means design/target here, exactly as in the line profile below the map. On the <i>Correction factor</i> field the target is 1.0 inside every shape.">?</span></div>
+            <select class="field" id="d3target">
+              <option value="off">Off</option>
+              <option value="surface" selected>Surface</option>
+              <option value="lines">Lines</option>
+              <option value="both">Surface + lines</option>
+            </select>
+          </div>
+          <div style="width:130px;">
+            <div class="label">Bins per side <span class="q" data-tip="<b>Bins per side</b><br>Number of histogram columns along each axis. 40–60 looks good; above ~80 rotation gets sluggish.">?</span></div>
+            <input class="field" id="d3n" type="range" min="12" max="96" step="4" value="48">
+          </div>
+          <div style="width:150px;">
+            <div class="label">Height scale <span class="q" data-tip="<b>Height scale</b><br>Vertical exaggeration of the columns. Purely cosmetic — the axis labels always show the true dose.">?</span></div>
+            <input class="field" id="d3h" type="range" min="0.2" max="2" step="0.05" value="0.9">
+          </div>
+          <div>
+            <label class="row" style="gap:6px; font-size:12px;">
+              <input type="checkbox" id="d3lock"><span>Lock height to heat max</span>
+              <span class="q" data-tip="<b>Lock height to heat max</b><br>Off: the tallest column is whatever the current maximum dose is (auto-scaled).<br>On: the vertical axis uses <i>Heat max dose</i>, so two different patterns can be compared at the same scale.">?</span>
+            </label>
+          </div>
+          <div style="flex:1"></div>
+          <button class="btn" id="d3reset">Reset camera</button>
+        </div>
+        <div class="canvas-wrap" style="width:1152px; height:600px;">
+          <canvas id="c3d" width="1152" height="600" style="cursor:grab;"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="tip"></div>
+<div id="ctxMenu"></div>
+
+<div class="modal-back" id="helpBack">
+  <div class="modal">
+    <h2>Controls &amp; shortcuts</h2>
+    <p class="hint" style="margin-top:0;">Pick a tool, then drag. The tool only changes what dragging on <i>empty space</i> does — selecting, moving and editing shapes work identically in all of them.</p>
+
+    <h3>The tool decides what a drag does</h3>
+    <p class="hint" style="margin:0 0 8px;">There is one rule: <b>dragging on empty space</b> does whatever the current tool says. Everything else behaves the same in all four tools.</p>
+    <table class="keytab">
+      <tr><td><b>Select</b> <kbd>1</kbd></td><td>Drag on empty space pulls a <b>rubber-band box</b> and selects every shape it touches.</td></tr>
+      <tr><td><b>Rectangle</b> <kbd>2</kbd></td><td>Drag draws a rectangle, corner to corner. With <i>Fixed size</i> on it stamps a W×L rectangle instead.</td></tr>
+      <tr><td><b>Circle</b> <kbd>3</kbd></td><td>Drag draws a circle from its centre outwards.</td></tr>
+      <tr><td><b>Polygon</b> <kbd>4</kbd></td><td>Drag traces a freehand outline (simplified to a few corners on release), or click corner by corner and close with <kbd>Enter</kbd>, a double-click, or by clicking the first corner.</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>Back to Select, and cancels whatever was being drawn.</td></tr>
+      <tr><td colspan="2" style="color:#888;">A drawing tool stays active so you can lay down several shapes in a row.</td></tr>
+    </table>
+
+    <h3>Selecting and editing — the same in every tool</h3>
+    <table class="keytab">
+      <tr><td><b>Click a shape</b></td><td>Selects it — anywhere on it, edge or middle. Clicking empty space deselects.</td></tr>
+      <tr><td><kbd>Shift</kbd> + click a shape</td><td>Adds it to / removes it from the selection. Click them one after another to build up a group.</td></tr>
+      <tr><td><kbd>Shift</kbd> + drag</td><td>Rubber-band box that <i>adds</i> to the selection, in any tool.</td></tr>
+      <tr><td><b>Right-drag</b></td><td>Rubber-band box, in any tool. Releasing without moving opens the menu instead.</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>A</kbd></td><td>Selects everything.</td></tr>
+      <tr><td><b>Drag a shape</b></td><td>Moves it, together with everything else selected. A fused object always moves as one. (In a drawing tool, drag a shape's <b>edge</b> to move it — dragging its middle draws a new shape.)</td></tr>
+      <tr><td><b>Drag a corner handle</b></td><td>Reshapes: rectangle corners resize, the four circle handles set the radius, polygon handles move single corners.</td></tr>
+      <tr><td><b>Drag the handle above a shape</b></td><td>Rotates it. Hold <kbd>Shift</kbd> to snap to 15°.</td></tr>
+      <tr><td><b>Right-click</b> a shape</td><td>Menu: exact size &amp; rotation, dose, duplicate, fuse, delete.</td></tr>
+      <tr><td><b>Double-click</b> a shape</td><td>Opens the exact size &amp; rotation dialog.</td></tr>
+      <tr><td><kbd>Del</kbd> / <kbd>Backspace</kbd></td><td>Deletes the selection.</td></tr>
+      <tr><td><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></td><td>Nudges the selection by one grid step (<kbd>Shift</kbd> = ten steps).</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>D</kbd></td><td>Duplicates the selection.</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>Undo / redo.</td></tr>
+      <tr><td colspan="2" style="color:#888;">Selecting is decided when you <i>release</i>: press and let go to select, press and drag to draw or move. A click that lands a little off never destroys the selection you were building.</td></tr>
+    </table>
+
+    <h3>Fusing</h3>
+    <table class="keytab">
+      <tr><td><b>Fuse</b></td><td>Select two or more shapes — Shift-click them, or drag a rubber-band box round them — then press <b>Fuse</b>. It asks for confirmation first, and is undoable. They become one object with a single uniform dose, and overlapping area is counted once instead of twice.</td></tr>
+      <tr><td><b>Un-fuse</b></td><td>Breaks a fused object back into its individual shapes, each keeping the shared dose.</td></tr>
+    </table>
+
+    <h3>Navigating the map</h3>
+    <table class="keytab">
+      <tr><td><b>Wheel</b></td><td>Zoom around the pointer.</td></tr>
+      <tr><td><kbd>Alt</kbd>+drag, or middle-drag</td><td>Pan.</td></tr>
+      <tr><td><kbd>F</kbd> / <kbd>R</kbd></td><td>Fit the view to the pattern / reset the view.</td></tr>
+      <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></td><td>Select / Rectangle / Circle / Polygon tool.</td></tr>
+      <tr><td><kbd>G</kbd></td><td>Toggle snap to grid.</td></tr>
+      <tr><td>Line handles</td><td>Round handles move the profile ends; the square middle handle slides the whole line.</td></tr>
+    </table>
+
+    <h3>3D view</h3>
+    <table class="keytab">
+      <tr><td><b>Left-drag</b></td><td>Rotate (azimuth / elevation).</td></tr>
+      <tr><td><b>Right-</b>, <b>middle-</b> or <kbd>Shift</kbd>-drag</td><td>Pan.</td></tr>
+      <tr><td><b>Wheel</b></td><td>Zoom.</td></tr>
+      <tr><td><b>Shows</b></td><td>Picks the field independently of the 2D map, so the map and the 3D view can show different things side by side.</td></tr>
+      <tr><td><b>Target overlay</b></td><td>Floats the designed dose over the columns in green, as a translucent surface, as outlines, or both. Columns poking through it are over-exposed; columns below it are under-exposed.</td></tr>
+    </table>
+    <div class="row" style="margin-top:16px; justify-content:flex-end;">
+      <button class="btn primary" id="helpClose">Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-back" id="geomBack">
+  <div class="modal" style="max-width:420px;">
+    <h2 id="geomTitle">Size &amp; rotation</h2>
+    <div id="geomFields"></div>
+    <div class="row" style="margin-top:16px; justify-content:flex-end;">
+      <button class="btn" id="geomCancel">Cancel</button>
+      <button class="btn primary" id="geomApply">Apply</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   Pattern Studio
+   1. Utilities and geometry
+   ============================================================ */
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const TAU=Math.PI*2;
+let uidN=0; const uid=p=>p+(++uidN)+'_'+Date.now().toString(36);
+
+function erf(x){ const sign=x<0?-1:1; const ax=Math.abs(x);
+  if(ax>4) return sign;
+  const a1=0.254829592,a2=-0.284496736,a3=1.421413741,a4=-1.453152027,a5=1.061405429,p=0.3275911;
+  const t=1/(1+p*ax); const y=1-(((((a5*t+a4)*t)+a3)*t+a2)*t+a1)*t*Math.exp(-ax*ax); return sign*y; }
+
+/* ---- canvases ---- */
+const heat=document.getElementById('heat'), overlay=document.getElementById('overlay'), events=document.getElementById('events');
+const hctx=heat.getContext('2d'), octx=overlay.getContext('2d');
+const width=heat.width, height=heat.height;
+
+/* ---- view / parameters ---- */
+let micronsPerPixel=0.2, origin={x:0,y:0};
+let nominalDose=100, keV=100, substrate='Si', eta=0.7;
+let heatStep=4, heatMax=200, heatCmapSel='wred', heatSourceSel='delivered_pre';
+let gridUm=1.0, gridMajor=5, fixedEnable=false, fixedW=1.0, fixedL=1.0, snapEnable=false;
+let lineA={x:2,y:2}, lineB={x:18,y:2};
+
+const alphaRef=8, betaRef=30000, alphaConst=5, pAlpha=1.0, pBeta=1.5;
+const substrateMap={'Si':{fAlpha:1.0,fBeta:1.0}, 'GaAs':{fAlpha:1.05,fBeta:1.2}, 'Sapphire':{fAlpha:0.95,fBeta:0.9}, 'PMMA_on_Si':{fAlpha:1.0,fBeta:1.0}};
+function getAlpha(){ const f=(substrateMap[substrate]||substrateMap.Si).fAlpha; const varPart=Math.max(alphaRef-alphaConst,0); return alphaConst + varPart*Math.pow(100/keV,pAlpha)*f; }
+function getBeta(){ const f=(substrateMap[substrate]||substrateMap.Si).fBeta; return betaRef*Math.pow(keV/100,pBeta)*f; }
+
+function screenToWorld(sx,sy){ return {x:origin.x+sx*micronsPerPixel, y:origin.y+sy*micronsPerPixel}; }
+function worldToScreen(wx,wy){ return {x:(wx-origin.x)/micronsPerPixel, y:(wy-origin.y)/micronsPerPixel}; }
+function snapV(v){ return snapEnable? Math.round(v/gridUm)*gridUm : v; }
+function snapPt(p){ return snapEnable? {x:snapV(p.x), y:snapV(p.y)} : p; }
+
+/* ============================================================
+   2. Shape model
+   shape = { id, type:'rect'|'circle'|'poly', cx, cy, rot, dose, groupId,
+             hw,hh (rect) | r (circle) | pts:[{x,y}] local (poly) }
+   ============================================================ */
+let shapes=[];                 // committed geometry
+let draft=null;                // shape being drawn right now
+let pendingPoly=null;          // {pts:[world]} click-by-click polygon
+let marquee=null;              // {x1,y1,x2,y2} rubber-band selection box
+let tool='select';             // 'select' | 'rect' | 'circle' | 'poly' — what a drag on empty space does
+let selection=new Set();
+let GROUPS=[];                 // rebuilt cache: [{key, dose, members:[shape]}]
+let geomVersion=0;
+
+function groupKeyOf(s){ return s.groupId || s.id; }
+/* A shape carries two doses: `dose` is the TARGET the pattern asks for (what the
+   green design curve shows), `writeDose` is what the beam actually writes after a
+   proximity correction has been applied. Null means "write the target as-is". */
+function effDose(s){ return (s.writeDose!=null)? s.writeDose : (s.dose||0); }
+function isCorrected(s){ return s.writeDose!=null; }
+function rebuildGroups(){
+  const m=new Map();
+  for(const s of shapes){
+    const k=groupKeyOf(s);
+    if(!m.has(k)) m.set(k,{key:k, dose:s.dose||0, wdose:effDose(s), members:[]});
+    m.get(k).members.push(s);
+  }
+  GROUPS=[...m.values()];
+  if(draft) GROUPS.push({key:'__draft', dose:draft.dose||nominalDose, wdose:draft.dose||nominalDose, members:[draft]});
+  geomVersion++;
+}
+function shapeById(id){ return shapes.find(s=>s.id===id); }
+function groupMembers(s){ const k=groupKeyOf(s); return shapes.filter(t=>groupKeyOf(t)===k); }
+function selectedShapes(){ return shapes.filter(s=>selection.has(s.id)); }
+
+function makeRect(cx,cy,hw,hh,dose){ return {id:uid('r'), type:'rect', cx,cy, hw:Math.max(hw,1e-4), hh:Math.max(hh,1e-4), rot:0, dose, writeDose:null, groupId:null}; }
+function makeCircle(cx,cy,r,dose){ return {id:uid('c'), type:'circle', cx,cy, r:Math.max(r,1e-4), rot:0, dose, writeDose:null, groupId:null}; }
+function makePoly(worldPts,dose){
+  let cx=0, cy=0; for(const p of worldPts){ cx+=p.x; cy+=p.y; } cx/=worldPts.length; cy/=worldPts.length;
+  return {id:uid('p'), type:'poly', cx,cy, rot:0, dose, writeDose:null, groupId:null, pts:worldPts.map(p=>({x:p.x-cx, y:p.y-cy}))};
+}
+
+/* ---- local <-> world ---- */
+function toLocal(s,x,y){ const dx=x-s.cx, dy=y-s.cy, c=Math.cos(-s.rot), sn=Math.sin(-s.rot); return {x:dx*c-dy*sn, y:dx*sn+dy*c}; }
+function toWorld(s,lx,ly){ const c=Math.cos(s.rot), sn=Math.sin(s.rot); return {x:s.cx+lx*c-ly*sn, y:s.cy+lx*sn+ly*c}; }
+
+/* ---- signed distance (negative inside) ---- */
+function sdShape(s,x,y){
+  const p=toLocal(s,x,y);
+  if(s.type==='rect'){
+    const dx=Math.abs(p.x)-s.hw, dy=Math.abs(p.y)-s.hh;
+    return Math.hypot(Math.max(dx,0),Math.max(dy,0)) + Math.min(Math.max(dx,dy),0);
+  }
+  if(s.type==='circle') return Math.hypot(p.x,p.y)-s.r;
+  const pts=s.pts; let d=Infinity, inside=false;
+  for(let i=0,j=pts.length-1;i<pts.length;j=i++){
+    const a=pts[j], b=pts[i];
+    const vx=b.x-a.x, vy=b.y-a.y, wx=p.x-a.x, wy=p.y-a.y;
+    const t=clamp((wx*vx+wy*vy)/Math.max(1e-12,vx*vx+vy*vy),0,1);
+    const ex=wx-t*vx, ey=wy-t*vy; const dd=Math.hypot(ex,ey); if(dd<d) d=dd;
+    if(((a.y>p.y)!==(b.y>p.y)) && (p.x < (b.x-a.x)*(p.y-a.y)/((b.y-a.y)||1e-12)+a.x)) inside=!inside;
+  }
+  return inside? -d : d;
+}
+function insideShape(s,x,y){
+  const p=toLocal(s,x,y);
+  if(s.type==='rect') return Math.abs(p.x)<=s.hw && Math.abs(p.y)<=s.hh;
+  if(s.type==='circle') return (p.x*p.x+p.y*p.y)<=s.r*s.r;
+  const pts=s.pts; let inside=false;
+  for(let i=0,j=pts.length-1;i<pts.length;j=i++){
+    const a=pts[j], b=pts[i];
+    if(((a.y>p.y)!==(b.y>p.y)) && (p.x < (b.x-a.x)*(p.y-a.y)/((b.y-a.y)||1e-12)+a.x)) inside=!inside;
+  }
+  return inside;
+}
+
+/* ---- outlines, handles, bounds ---- */
+function outlineLocal(s){
+  if(s.type==='rect') return [{x:-s.hw,y:-s.hh},{x:s.hw,y:-s.hh},{x:s.hw,y:s.hh},{x:-s.hw,y:s.hh}];
+  if(s.type==='circle'){ const a=[],n=64; for(let i=0;i<n;i++){ const t=i/n*TAU; a.push({x:s.r*Math.cos(t), y:s.r*Math.sin(t)}); } return a; }
+  return s.pts;
+}
+function outlineWorld(s){ return outlineLocal(s).map(p=>toWorld(s,p.x,p.y)); }
+function handlesLocal(s){
+  if(s.type==='rect') return [{x:-s.hw,y:-s.hh},{x:s.hw,y:-s.hh},{x:s.hw,y:s.hh},{x:-s.hw,y:s.hh}];
+  if(s.type==='circle') return [{x:s.r,y:0},{x:0,y:s.r},{x:-s.r,y:0},{x:0,y:-s.r}];
+  return s.pts;
+}
+function bboxLocal(s){
+  if(s.type==='rect') return {w:2*s.hw, h:2*s.hh, x1:-s.hw, y1:-s.hh, x2:s.hw, y2:s.hh};
+  if(s.type==='circle') return {w:2*s.r, h:2*s.r, x1:-s.r, y1:-s.r, x2:s.r, y2:s.r};
+  let x1=Infinity,y1=Infinity,x2=-Infinity,y2=-Infinity;
+  for(const p of s.pts){ x1=Math.min(x1,p.x); y1=Math.min(y1,p.y); x2=Math.max(x2,p.x); y2=Math.max(y2,p.y); }
+  return {w:x2-x1, h:y2-y1, x1,y1,x2,y2};
+}
+function bboxWorld(s){
+  let x1=Infinity,y1=Infinity,x2=-Infinity,y2=-Infinity;
+  for(const p of outlineWorld(s)){ x1=Math.min(x1,p.x); y1=Math.min(y1,p.y); x2=Math.max(x2,p.x); y2=Math.max(y2,p.y); }
+  return {x1,y1,x2,y2};
+}
+function shapeArea(s){
+  if(s.type==='rect') return 4*s.hw*s.hh;
+  if(s.type==='circle') return Math.PI*s.r*s.r;
+  let a=0; const p=s.pts;
+  for(let i=0,j=p.length-1;i<p.length;j=i++) a += (p[j].x*p[i].y - p[i].x*p[j].y);
+  return Math.abs(a)/2;
+}
+function rotHandleLocal(s){ const bb=bboxLocal(s); return {x:(bb.x1+bb.x2)/2, y:bb.y1 - 22*micronsPerPixel}; }
+function describeShape(s){
+  const bb=bboxLocal(s), deg=(s.rot*180/Math.PI);
+  if(s.type==='rect') return `rectangle ${(2*s.hw).toFixed(3)} × ${(2*s.hh).toFixed(3)} µm, ${deg.toFixed(1)}°`;
+  if(s.type==='circle') return `circle Ø ${(2*s.r).toFixed(3)} µm`;
+  return `polygon, ${s.pts.length} corners, bbox ${bb.w.toFixed(3)} × ${bb.h.toFixed(3)} µm, ${deg.toFixed(1)}°`;
+}
+
+/* ---- deep copy / undo ---- */
+function cloneShape(s){ const c={...s}; if(s.pts) c.pts=s.pts.map(p=>({x:p.x,y:p.y})); return c; }
+let undoStack=[], redoStack=[];
+function snapshot(){ return {shapes:shapes.map(cloneShape), sel:[...selection]}; }
+function pushUndo(){ undoStack.push(snapshot()); if(undoStack.length>80) undoStack.shift(); redoStack.length=0; updateUndoButtons(); }
+function restore(st){ shapes=st.shapes.map(cloneShape); selection=new Set(st.sel.filter(id=>shapes.some(s=>s.id===id))); rebuildGroups(); updateSelectionUI(); invalidatePC('undo/redo'); }
+function doUndo(){ if(!undoStack.length) return; redoStack.push(snapshot()); restore(undoStack.pop()); updateUndoButtons(); }
+function doRedo(){ if(!redoStack.length) return; undoStack.push(snapshot()); restore(redoStack.pop()); updateUndoButtons(); }
+function updateUndoButtons(){ document.getElementById('btnUndo').disabled=!undoStack.length; document.getElementById('btnRedo').disabled=!redoStack.length; }
+
+/* ---- Ramer–Douglas–Peucker polygon simplification (for the lasso) ---- */
+function rdp(pts, tol){
+  if(pts.length<3) return pts.slice();
+  const keep=new Array(pts.length).fill(false); keep[0]=true; keep[pts.length-1]=true;
+  const stack=[[0,pts.length-1]];
+  while(stack.length){
+    const [i0,i1]=stack.pop(); const a=pts[i0], b=pts[i1];
+    const vx=b.x-a.x, vy=b.y-a.y, len2=vx*vx+vy*vy;
+    let best=-1, bestD=tol;
+    for(let i=i0+1;i<i1;i++){
+      const wx=pts[i].x-a.x, wy=pts[i].y-a.y;
+      const t=len2>1e-15? clamp((wx*vx+wy*vy)/len2,0,1) : 0;
+      const d=Math.hypot(wx-t*vx, wy-t*vy);
+      if(d>bestD){ bestD=d; best=i; }
+    }
+    if(best>=0){ keep[best]=true; stack.push([i0,best],[best,i1]); }
+  }
+  return pts.filter((p,i)=>keep[i]);
+}
+/* ============================================================
+   3. Dose engine
+   delivered(x) = 1/(1+eta) * [D * G_alpha](x)  +  eta/(1+eta) * [D * G_beta](x)
+
+   The forward term uses the analytic half-plane result  0.5*erfc(d/(sigma*sqrt2))
+   with d = signed distance to the union of a fused group: alpha is nanometres,
+   so the edge is locally straight on that scale and this is exact there.
+   The backscatter term is evaluated on a cached raster (cell size ~ beta/2.5)
+   blurred with a separable Gaussian: beta is tens of microns, so a coarse grid
+   is plenty and unions/overlaps are handled for free.
+   ============================================================ */
+let betaCache=null, betaCacheVersion=-1;
+
+function buildBetaRaster(){
+  const sB=getBeta()/1000;                                   // µm
+  const vx1=origin.x, vy1=origin.y;
+  const vx2=origin.x+width*micronsPerPixel, vy2=origin.y+height*micronsPerPixel;
+  const pad=3*sB;
+  let x1=vx1-pad, y1=vy1-pad, x2=vx2+pad, y2=vy2+pad;
+  // keep every shape inside the raster, otherwise off-screen dose is lost
+  for(const s of shapes.concat(draft?[draft]:[])){
+    const bb=bboxWorld(s);
+    x1=Math.min(x1,bb.x1-pad); y1=Math.min(y1,bb.y1-pad);
+    x2=Math.max(x2,bb.x2+pad); y2=Math.max(y2,bb.y2+pad);
+  }
+  const spanX=x2-x1, spanY=y2-y1;
+  const cell=Math.max(sB/2.5, Math.max(spanX,spanY)/384);
+  const NX=clamp(Math.ceil(spanX/cell),16,384), NY=clamp(Math.ceil(spanY/cell),16,384);
+  const cx=spanX/NX, cy=spanY/NY;
+  const D=new Float32Array(NX*NY);
+
+  // each group contributes its dose to a cell at most once, so a fused union
+  // never double-counts where its members overlap
+  for(const g of GROUPS){
+    if(!g.wdose) continue;
+    const covered=new Set();
+    for(const s of g.members){
+      const bb=bboxWorld(s);
+      if((bb.x2-bb.x1)<cx || (bb.y2-bb.y1)<cy){
+        const i=clamp(Math.floor((s.cx-x1)/cx),0,NX-1), j=clamp(Math.floor((s.cy-y1)/cy),0,NY-1);
+        D[j*NX+i]+= g.wdose*shapeArea(s)/(cx*cy); continue;
+      }
+      const i0=clamp(Math.floor((bb.x1-x1)/cx),0,NX-1), i1=clamp(Math.ceil((bb.x2-x1)/cx),0,NX-1);
+      const j0=clamp(Math.floor((bb.y1-y1)/cy),0,NY-1), j1=clamp(Math.ceil((bb.y2-y1)/cy),0,NY-1);
+      for(let j=j0;j<=j1;j++){
+        const wy=y1+(j+0.5)*cy;
+        for(let i=i0;i<=i1;i++){
+          const idx=j*NX+i;
+          if(covered.has(idx)) continue;
+          if(insideShape(s, x1+(i+0.5)*cx, wy)){ covered.add(idx); D[idx]+=g.wdose; }
+        }
+      }
+    }
+  }
+
+  gaussBlur2D(D,NX,NY, sB/cx, sB/cy);
+  betaCache={x1,y1,x2,y2,NX,NY,cx,cy,D};
+  betaCacheVersion=geomVersion;
+  return betaCache;
+}
+
+function gaussBlur2D(D,NX,NY,sx,sy){
+  const kx=gaussKernel(sx), ky=gaussKernel(sy);
+  const tmp=new Float32Array(NX*NY);
+  for(let j=0;j<NY;j++){
+    for(let i=0;i<NX;i++){
+      let s=0; for(let t=-kx.rad;t<=kx.rad;t++){ const ii=clamp(i+t,0,NX-1); s+=D[j*NX+ii]*kx.k[t+kx.rad]; }
+      tmp[j*NX+i]=s;
+    }
+  }
+  for(let i=0;i<NX;i++){
+    for(let j=0;j<NY;j++){
+      let s=0; for(let t=-ky.rad;t<=ky.rad;t++){ const jj=clamp(j+t,0,NY-1); s+=tmp[jj*NX+i]*ky.k[t+ky.rad]; }
+      D[j*NX+i]=s;
+    }
+  }
+}
+function gaussKernel(sig){
+  sig=Math.max(sig,1e-4);
+  const rad=clamp(Math.ceil(4*sig),1,120);
+  const k=new Float32Array(2*rad+1); let sum=0;
+  for(let t=-rad;t<=rad;t++){ const v=Math.exp(-(t*t)/(2*sig*sig)); k[t+rad]=v; sum+=v; }
+  for(let i=0;i<k.length;i++) k[i]/=sum;
+  return {k,rad};
+}
+function betaAt(x,y){
+  const B=(betaCacheVersion===geomVersion && betaCache)? betaCache : buildBetaRaster();
+  const u=(x-B.x1)/B.cx-0.5, v=(y-B.y1)/B.cy-0.5;
+  if(u<0||v<0||u>B.NX-1||v>B.NY-1) return 0;
+  const i0=Math.floor(u), j0=Math.floor(v), i1=Math.min(B.NX-1,i0+1), j1=Math.min(B.NY-1,j0+1);
+  const du=u-i0, dv=v-j0;
+  return (1-du)*(1-dv)*B.D[j0*B.NX+i0] + du*(1-dv)*B.D[j0*B.NX+i1]
+       + (1-du)*dv*B.D[j1*B.NX+i0] + du*dv*B.D[j1*B.NX+i1];
+}
+
+function designDoseAt(x,y){
+  let d=0;
+  for(const g of GROUPS){
+    if(!g.dose) continue;
+    for(const s of g.members){ if(insideShape(s,x,y)){ d+=g.dose; break; } }
+  }
+  return d;
+}
+function alphaTermAt(x,y){
+  const sA=getAlpha()/1000, cut=6*sA, inv=1/(sA*Math.SQRT2);
+  let a=0;
+  for(const g of GROUPS){
+    if(!g.wdose) continue;
+    let sd=Infinity;
+    for(const s of g.members){ const v=sdShape(s,x,y); if(v<sd) sd=v; if(sd<-cut) break; }
+    if(sd<-cut) a+=g.wdose;
+    else if(sd<=cut) a+=g.wdose*0.5*(1-erf(sd*inv));
+  }
+  return a;
+}
+function deliveredDoseAt(x,y){
+  const w1=1/(1+eta), w2=eta/(1+eta);
+  return w1*alphaTermAt(x,y) + w2*betaAt(x,y);
+}
+
+/* ============================================================
+   4. Colormaps, heat map, overlay
+   ============================================================ */
+function cmapWhiteRed(t){ return [255, Math.round(255*(1-t)), Math.round(255*(1-t))]; }
+function cmapGray(t){ const v=Math.round(255*(1-t)); return [v,v,v]; }
+function cmapViridis(t){ const a=clamp(t,0,1); return [Math.round(68+187*a-122*a*a), Math.round(1+150*a+50*a*a), Math.round(84+35*a+136*a*a)]; }
+function cmapBWR(t){ if(t<0.5){ const k=t/0.5; return [Math.round(255*k),Math.round(255*k),255]; } const k=(t-0.5)/0.5; return [255,Math.round(255*(1-k)),Math.round(255*(1-k))]; }
+function getCmap(name){ if(name==='gray') return cmapGray; if(name==='viridis') return cmapViridis; if(name==='bwr') return cmapBWR; return cmapWhiteRed; }
+function cmapRGB(t){ return getCmap(heatCmapSel)(clamp(t,0,1)); }
+
+let heatLegendUnits='dose', heatLegendMax=200;
+
+function sampleRasterAt(uarr,w,h,x_um,y_um){
+  const v1x=origin.x, v1y=origin.y, v2x=origin.x+width*micronsPerPixel, v2y=origin.y+height*micronsPerPixel;
+  const u=(x_um-v1x)/(v2x-v1x)*(w-1), v=(y_um-v1y)/(v2y-v1y)*(h-1);
+  if(!(u>=0 && u<=w-1 && v>=0 && v<=h-1)) return 0;
+  const i0=Math.floor(u), j0=Math.floor(v), i1=Math.min(w-1,i0+1), j1=Math.min(h-1,j0+1);
+  const du=u-i0, dv=v-j0;
+  return (1-du)*(1-dv)*uarr[j0*w+i0] + du*(1-dv)*uarr[j0*w+i1] + (1-du)*dv*uarr[j1*w+i0] + du*dv*uarr[j1*w+i1];
+}
+
+/* value of a field at a world point; src defaults to whatever the 2D map shows */
+function fieldAt(x,y,src){
+  const pc=lastPCResult;
+  switch(src||heatSourceSel){
+    case 'designed':        return designDoseAt(x,y);
+    case 'write_after':     return pc? sampleRasterAt(pc.write,pc.w,pc.h,x,y) : deliveredDoseAt(x,y);
+    case 'delivered_after': return pc? sampleRasterAt(pc.delivered,pc.w,pc.h,x,y) : deliveredDoseAt(x,y);
+    case 'correction': {
+      if(!pc) return 0;
+      const t=sampleRasterAt(pc.target,pc.w,pc.h,x,y), w=sampleRasterAt(pc.write,pc.w,pc.h,x,y);
+      return t>1e-9? w/t : 0;
+    }
+    default:                return deliveredDoseAt(x,y);
+  }
+}
+function fieldIsFactor(src){ return (src||heatSourceSel)==='correction'; }
+function fieldLabel(src){
+  return {designed:'Designed dose', delivered_pre:'Delivered dose', write_after:'Writing dose (corrected)',
+          delivered_after:'Delivered dose (corrected)', correction:'Correction factor'}[src||heatSourceSel]||'Dose';
+}
+/* the dose the pattern is asking for — what the delivered field should match */
+function targetAt(x,y,src){
+  const d=designDoseAt(x,y);
+  return fieldIsFactor(src)? (d>1e-9? 1:0) : d;
+}
+
+function renderHeat(fast){
+  const step=Math.max(1, fast? heatStep*2 : heatStep);
+  heatLegendUnits = fieldIsFactor()? 'factor':'dose';
+  heatLegendMax   = fieldIsFactor()? 2.0 : heatMax;
+  hctx.clearRect(0,0,width,height);
+  for(let sy=0; sy<height; sy+=step){
+    for(let sx=0; sx<width; sx+=step){
+      const w=screenToWorld(sx+0.5*step, sy+0.5*step);
+      const val=fieldAt(w.x,w.y);
+      const rgb=cmapRGB(val/heatLegendMax);
+      hctx.fillStyle=`rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+      hctx.fillRect(sx,sy,step,step);
+    }
+  }
+}
+
+function drawGrid(){
+  if(gridUm<=0) return;
+  const vx2=origin.x+width*micronsPerPixel, vy2=origin.y+height*micronsPerPixel;
+  if((vx2-origin.x)/gridUm > 600) return;             // too dense to be useful
+  const x0=Math.floor(origin.x/gridUm)*gridUm, y0=Math.floor(origin.y/gridUm)*gridUm;
+  octx.save(); octx.lineWidth=1;
+  for(let pass=0;pass<2;pass++){
+    octx.strokeStyle = pass? '#ccc':'#eee';
+    octx.beginPath();
+    for(let xi=0,x=x0;x<=vx2;xi++,x+=gridUm){ if((xi%gridMajor===0)!==!!pass) continue; const sx=Math.round(worldToScreen(x,0).x)+0.5; octx.moveTo(sx,0); octx.lineTo(sx,height); }
+    for(let yi=0,y=y0;y<=vy2;yi++,y+=gridUm){ if((yi%gridMajor===0)!==!!pass) continue; const sy=Math.round(worldToScreen(0,y).y)+0.5; octx.moveTo(0,sy); octx.lineTo(width,sy); }
+    octx.stroke();
+  }
+  octx.restore();
+}
+
+function drawColorbar(){
+  const barW=16, barH=220, margin=12, x=width-barW-margin, y=margin;
+  const cm=getCmap(heatCmapSel);
+  for(let i=0;i<barH;i++){ const rgb=cm(1-i/barH); octx.fillStyle=`rgb(${rgb[0]},${rgb[1]},${rgb[2]})`; octx.fillRect(x,y+i,barW,1); }
+  octx.strokeStyle='#555'; octx.strokeRect(x,y,barW,barH);
+  octx.font='12px system-ui';
+  const unit=(heatLegendUnits==='factor')?'':' µC/cm²';
+  for(const t of [0,0.25,0.5,0.75,1]){
+    const yy=y+(1-t)*barH, txt=(t*heatLegendMax).toFixed(heatLegendUnits==='factor'?2:0)+unit;
+    const w=octx.measureText(txt).width+6;
+    octx.fillStyle='rgba(255,255,255,0.9)'; octx.fillRect(x+barW+8, yy-9, w, 14);
+    octx.fillStyle='#111'; octx.fillText(txt, x+barW+11, yy+2);
+  }
+  const title=fieldLabel(), tw=octx.measureText(title).width+8;
+  octx.fillStyle='rgba(255,255,255,0.95)'; octx.fillRect(x-tw+barW+2, y-20, tw, 16);
+  octx.fillStyle='#111'; octx.fillText(title, x-tw+barW+6, y-8);
+}
+
+function pathShape(ctx,s){
+  const pts=outlineWorld(s).map(p=>worldToScreen(p.x,p.y));
+  ctx.beginPath(); ctx.moveTo(pts[0].x,pts[0].y);
+  for(let i=1;i<pts.length;i++) ctx.lineTo(pts[i].x,pts[i].y);
+  ctx.closePath();
+}
+function drawHandle(x,y,kind){
+  octx.beginPath();
+  if(kind==='rot'){ octx.arc(x,y,5,0,TAU); octx.fillStyle='#08f'; }
+  else { octx.rect(x-4,y-4,8,8); octx.fillStyle='#fff'; }
+  octx.fill(); octx.lineWidth=1.5; octx.strokeStyle=(kind==='rot')?'#036':'#000'; octx.stroke();
+}
+
+function renderOverlay(){
+  octx.clearRect(0,0,width,height);
+  drawGrid();
+  const fusedKeys=new Set(shapes.filter(s=>s.groupId).map(s=>s.groupId));
+  for(const s of shapes){
+    const sel=selection.has(s.id);
+    pathShape(octx,s);
+    octx.fillStyle= sel? 'rgba(0,120,255,0.10)' : 'rgba(0,0,0,0.03)';
+    octx.fill();
+    octx.lineWidth= sel? 2 : 1;
+    octx.strokeStyle= sel? '#06f' : (s.groupId? '#7a3' : '#555');
+    if(s.groupId){ octx.setLineDash([6,3]); } else { octx.setLineDash([]); }
+    octx.stroke(); octx.setLineDash([]);
+  }
+  // one dose label per group, at the group's top-left
+  for(const g of GROUPS){
+    if(g.key==='__draft') continue;
+    let bx=Infinity, by=Infinity;
+    for(const s of g.members){ const bb=bboxWorld(s); bx=Math.min(bx,bb.x1); by=Math.min(by,bb.y1); }
+    const p=worldToScreen(bx,by);
+    if(p.x<-200||p.y<-50||p.x>width+200||p.y>height+50) continue;
+    const corrected=Math.abs(g.wdose-g.dose)>1e-9;
+    const txt=`${g.dose.toFixed(1)}${corrected?' → '+g.wdose.toFixed(1)+' written':''} µC/cm²`
+            + `${g.members.length>1?' · fused ×'+g.members.length:''}`;
+    octx.font='12px system-ui'; const w=octx.measureText(txt).width+6;
+    octx.fillStyle='rgba(255,255,255,0.78)'; octx.fillRect(p.x+2, p.y+2, w, 15);
+    octx.fillStyle='#111'; octx.fillText(txt, p.x+5, p.y+14);
+  }
+  // handles for the selection
+  for(const s of selectedShapes()){
+    for(const h of handlesLocal(s)){ const w=toWorld(s,h.x,h.y), p=worldToScreen(w.x,w.y); drawHandle(p.x,p.y,'corner'); }
+    const rh=rotHandleLocal(s), rw=toWorld(s,rh.x,rh.y), rp=worldToScreen(rw.x,rw.y);
+    const bb=bboxLocal(s), tw=toWorld(s,(bb.x1+bb.x2)/2,bb.y1), tp=worldToScreen(tw.x,tw.y);
+    octx.strokeStyle='#08f'; octx.lineWidth=1; octx.beginPath(); octx.moveTo(tp.x,tp.y); octx.lineTo(rp.x,rp.y); octx.stroke();
+    drawHandle(rp.x,rp.y,'rot');
+  }
+  // shape being drawn
+  if(draft){ pathShape(octx,draft); octx.fillStyle='rgba(0,120,255,0.10)'; octx.fill(); octx.lineWidth=1.5; octx.strokeStyle='#06f'; octx.stroke(); }
+  if(pendingPoly && pendingPoly.pts.length){
+    octx.strokeStyle='#06f'; octx.lineWidth=1.5; octx.setLineDash([5,3]); octx.beginPath();
+    pendingPoly.pts.forEach((p,i)=>{ const q=worldToScreen(p.x,p.y); i?octx.lineTo(q.x,q.y):octx.moveTo(q.x,q.y); });
+    if(pendingPoly.cursor){ const q=worldToScreen(pendingPoly.cursor.x,pendingPoly.cursor.y); octx.lineTo(q.x,q.y); }
+    octx.stroke(); octx.setLineDash([]);
+    pendingPoly.pts.forEach(p=>{ const q=worldToScreen(p.x,p.y); octx.fillStyle='#06f'; octx.beginPath(); octx.arc(q.x,q.y,3.5,0,TAU); octx.fill(); });
+  }
+  // rubber-band selection box
+  if(marquee){
+    const a=worldToScreen(marquee.x1,marquee.y1), b=worldToScreen(marquee.x2,marquee.y2);
+    const x=Math.min(a.x,b.x), y=Math.min(a.y,b.y), w=Math.abs(b.x-a.x), h=Math.abs(b.y-a.y);
+    octx.fillStyle='rgba(0,110,255,0.08)'; octx.fillRect(x,y,w,h);
+    octx.strokeStyle='#06f'; octx.lineWidth=1.5; octx.setLineDash([6,4]);
+    octx.strokeRect(x+0.5,y+0.5,w,h); octx.setLineDash([]);
+  }
+
+  // profile line with its three handles
+  const a=worldToScreen(lineA.x,lineA.y), b=worldToScreen(lineB.x,lineB.y);
+  const mid={x:(a.x+b.x)/2, y:(a.y+b.y)/2};
+  octx.strokeStyle='#000'; octx.lineWidth=1.4; octx.beginPath(); octx.moveTo(a.x,a.y); octx.lineTo(b.x,b.y); octx.stroke();
+  for(const p of [a,b]){ octx.fillStyle='#fff'; octx.beginPath(); octx.arc(p.x,p.y,6,0,TAU); octx.fill(); octx.lineWidth=2; octx.strokeStyle='#000'; octx.stroke(); }
+  octx.fillStyle='#fff'; octx.fillRect(mid.x-5,mid.y-5,10,10); octx.lineWidth=2; octx.strokeStyle='#000'; octx.strokeRect(mid.x-5,mid.y-5,10,10);
+  drawColorbar();
+}
+
+/* ---- render scheduling ---- */
+let renderPending=false, renderFast=false;
+function scheduleRender(fast){
+  renderFast = renderFast || !!fast;
+  if(renderPending) return;
+  renderPending=true;
+  requestAnimationFrame(()=>{ renderPending=false; const f=renderFast; renderFast=false; renderAll(f); });
+}
+function renderAll(fast){
+  rebuildGroups();
+  renderHeat(fast);
+  renderOverlay();
+  renderChart();
+  if(panel3D.style.display!=='none') render3D();
+}
+/* ============================================================
+   5. Help chips, help modal, context menu
+   ============================================================ */
+const tipEl=document.getElementById('tip');
+let tipPinned=null;
+function placeTip(q){
+  const r=q.getBoundingClientRect();
+  tipEl.style.display='block';
+  tipEl.style.left='0px'; tipEl.style.top='0px';
+  const tw=tipEl.offsetWidth, th=tipEl.offsetHeight;
+  let x=r.left-8, y=r.bottom+8;
+  if(x+tw>innerWidth-10) x=innerWidth-tw-10;
+  if(y+th>innerHeight-10) y=Math.max(10, r.top-th-8);
+  tipEl.style.left=x+'px'; tipEl.style.top=y+'px';
+}
+function showTip(q){ tipEl.innerHTML=q.dataset.tip||''; placeTip(q); }
+function hideTip(){ if(tipPinned) return; tipEl.style.display='none'; }
+document.addEventListener('mouseover', e=>{ const q=e.target.closest('.q'); if(q && !tipPinned) showTip(q); });
+document.addEventListener('mouseout', e=>{ if(e.target.closest('.q')) hideTip(); });
+document.addEventListener('click', e=>{
+  const q=e.target.closest('.q');
+  if(q){ e.preventDefault(); e.stopPropagation(); if(tipPinned===q){ tipPinned=null; tipEl.style.display='none'; } else { tipPinned=null; showTip(q); tipPinned=q; } return; }
+  tipPinned=null; tipEl.style.display='none';
+}, true);
+
+const helpBack=document.getElementById('helpBack');
+document.getElementById('btnHelp').onclick=()=>helpBack.classList.add('show');
+document.getElementById('helpClose').onclick=()=>helpBack.classList.remove('show');
+helpBack.onclick=e=>{ if(e.target===helpBack) helpBack.classList.remove('show'); };
+
+const ctxMenu=document.getElementById('ctxMenu');
+function openMenu(px,py,items){
+  ctxMenu.innerHTML='';
+  for(const it of items){
+    if(it==='-'){ const d=document.createElement('div'); d.className='sepm'; ctxMenu.appendChild(d); continue; }
+    const d=document.createElement('div'); d.className='item'+(it.disabled?' disabled':''); d.textContent=it.label;
+    d.onclick=()=>{ closeMenu(); it.fn(); };
+    ctxMenu.appendChild(d);
+  }
+  ctxMenu.style.display='block';
+  const w=ctxMenu.offsetWidth, h=ctxMenu.offsetHeight;
+  ctxMenu.style.left=Math.min(px, innerWidth-w-8)+'px';
+  ctxMenu.style.top=Math.min(py, innerHeight-h-8)+'px';
+}
+function closeMenu(){ ctxMenu.style.display='none'; }
+document.addEventListener('mousedown', e=>{ if(!e.target.closest('#ctxMenu')) closeMenu(); });
+window.addEventListener('blur', closeMenu);
+
+/* ============================================================
+   6. Selection, fuse, delete, duplicate
+   ============================================================ */
+const selInfo=document.getElementById('selInfo'), selEditor=document.getElementById('selEditor');
+const selDoseInput=document.getElementById('selDose'), selGeom=document.getElementById('selGeom');
+
+function selectShape(s, additive){
+  if(!s){ if(!additive) selection.clear(); updateSelectionUI(); return; }
+  const members=groupMembers(s).map(t=>t.id);
+  if(additive){
+    const on=members.every(id=>selection.has(id));
+    members.forEach(id=> on? selection.delete(id) : selection.add(id));
+  } else {
+    selection.clear(); members.forEach(id=>selection.add(id));
+  }
+  updateSelectionUI();
+}
+function updateSelectionUI(){
+  const sel=selectedShapes();
+  const fuseBtn=document.getElementById('btnFuse'), splitBtn=document.getElementById('btnSplit');
+  const keys=new Set(sel.map(groupKeyOf));
+  fuseBtn.disabled = keys.size<2;
+  splitBtn.disabled = !sel.some(s=>s.groupId);
+  document.getElementById('btnDelete').disabled = sel.length===0;
+  document.getElementById('btnDuplicate').disabled = sel.length===0;
+  updateClearBtn();
+  if(!sel.length){ selInfo.style.display='block'; selEditor.style.display='none'; return; }
+  selInfo.style.display='none'; selEditor.style.display='block';
+  if(document.activeElement!==selDoseInput) selDoseInput.value=(sel[0].dose??0);
+  const geom = sel.length===1
+    ? `${describeShape(sel[0])}<br>centre (${sel[0].cx.toFixed(3)}, ${sel[0].cy.toFixed(3)}) µm`
+    : `${sel.length} shapes selected${keys.size===1?' <span class="pill">fused</span>':''}`;
+  const corr=sel.filter(isCorrected);
+  selGeom.innerHTML = geom + (corr.length
+    ? `<br><span class="pill">corrected</span> writing ${corr.length===1? corr[0].writeDose.toFixed(1)
+        : Math.min(...corr.map(s=>s.writeDose)).toFixed(1)+'–'+Math.max(...corr.map(s=>s.writeDose)).toFixed(1)} µC/cm² to deliver the target above`
+    : '');
+}
+selDoseInput.oninput=e=>{
+  const v=parseFloat(e.target.value); if(!Number.isFinite(v)) return;
+  const keys=new Set(selectedShapes().map(groupKeyOf));
+  // editing the target invalidates any writing dose that was solved for the old one
+  shapes.forEach(s=>{ if(keys.has(groupKeyOf(s))){ s.dose=v; s.writeDose=null; } });
+  invalidatePC('target dose changed');
+};
+selDoseInput.onfocus=()=>pushUndo();
+document.getElementById('btnUnselect').onclick=()=>{ selection.clear(); updateSelectionUI(); scheduleRender(); };
+
+function deleteSelection(){
+  if(!selection.size) return;
+  pushUndo();
+  shapes=shapes.filter(s=>!selection.has(s.id));
+  selection.clear(); updateSelectionUI(); invalidatePC('shapes deleted');
+}
+function duplicateSelection(){
+  const sel=selectedShapes(); if(!sel.length) return;
+  pushUndo();
+  const remap=new Map(), copies=[];
+  const off=gridUm>0? gridUm : 1;
+  for(const s of sel){
+    const c=cloneShape(s); c.id=uid('d'); c.cx+=off; c.cy+=off;
+    if(s.groupId){ if(!remap.has(s.groupId)) remap.set(s.groupId, uid('g')); c.groupId=remap.get(s.groupId); }
+    copies.push(c);
+  }
+  shapes.push(...copies);
+  selection=new Set(copies.map(c=>c.id));
+  updateSelectionUI(); invalidatePC('shapes duplicated');
+}
+function fuseSelection(){
+  const sel=selectedShapes();
+  const keys=new Set(sel.map(groupKeyOf));
+  if(keys.size<2) return;
+  let dose=0; for(const s of sel) dose+=s.dose||0; dose/=sel.length;
+  const spread=sel.map(s=>s.dose||0);
+  const varied=Math.max(...spread)-Math.min(...spread)>1e-9;
+  if(!confirm(`Fuse ${sel.length} shapes into one object?
+
+`
+      +`They will share a single uniform dose of ${dose.toFixed(1)} µC/cm²`
+      +(varied? ` (the mean of ${Math.min(...spread).toFixed(1)}–${Math.max(...spread).toFixed(1)})`:'')
+      +`, and any area where they overlap will be exposed once instead of twice.
+
+`
+      +`You can reverse this with Un-fuse, or with Undo.`)) return;
+  pushUndo();
+  const gid=uid('g');
+  // pull in every member of every touched group, not just the clicked ones
+  shapes.forEach(s=>{ if(keys.has(groupKeyOf(s))){ s.groupId=gid; s.dose=dose; s.writeDose=null; } });
+  selection=new Set(shapes.filter(s=>s.groupId===gid).map(s=>s.id));
+  updateSelectionUI(); invalidatePC('shapes fused');
+}
+function splitSelection(){
+  const sel=selectedShapes(); if(!sel.some(s=>s.groupId)) return;
+  pushUndo();
+  const keys=new Set(sel.map(groupKeyOf));
+  shapes.forEach(s=>{ if(keys.has(groupKeyOf(s))) s.groupId=null; });
+  updateSelectionUI(); invalidatePC('object un-fused');
+}
+function deleteAll(){
+  if(!shapes.length) return;
+  if(!confirm('Delete all shapes?')) return;
+  pushUndo(); shapes=[]; selection.clear(); updateSelectionUI(); invalidatePC('all shapes deleted');
+}
+document.getElementById('btnFuse').onclick=fuseSelection;
+document.getElementById('btnSplit').onclick=splitSelection;
+document.getElementById('btnDelete').onclick=deleteSelection;
+document.getElementById('btnDeleteAll').onclick=deleteAll;
+document.getElementById('btnDuplicate').onclick=duplicateSelection;
+document.getElementById('btnUndo').onclick=doUndo;
+document.getElementById('btnRedo').onclick=doRedo;
+
+/* ============================================================
+   7. Exact size / rotation dialog
+   ============================================================ */
+const geomBack=document.getElementById('geomBack'), geomFields=document.getElementById('geomFields');
+let geomTarget=null;
+function num(id,label,val,step){
+  return `<div style="margin-bottom:8px;"><div class="label">${label}</div><input class="field" id="${id}" type="number" step="${step}" value="${val}"></div>`;
+}
+function openGeomDialog(s){
+  if(!s) return;
+  geomTarget=s;
+  const deg=s.rot*180/Math.PI, bb=bboxLocal(s);
+  let html=`<div class="two">${num('gX','Centre X (µm)',s.cx.toFixed(4),0.01)}${num('gY','Centre Y (µm)',s.cy.toFixed(4),0.01)}</div>`;
+  if(s.type==='rect')        html+=`<div class="two">${num('gW','Width W (µm)',(2*s.hw).toFixed(4),0.01)}${num('gH','Length L (µm)',(2*s.hh).toFixed(4),0.01)}</div>`;
+  else if(s.type==='circle') html+=`<div class="two">${num('gR','Radius (µm)',s.r.toFixed(4),0.01)}${num('gD','Diameter (µm)',(2*s.r).toFixed(4),0.01)}</div>`;
+  else                       html+=`<div class="two">${num('gW','Bounding W (µm)',bb.w.toFixed(4),0.01)}${num('gH','Bounding L (µm)',bb.h.toFixed(4),0.01)}</div>`;
+  html+=`<div class="two">${num('gRot','Rotation (°)',deg.toFixed(2),1)}${num('gDose','Dose (µC/cm²)',(s.dose??0).toFixed(2),1)}</div>`;
+  html+=`<div class="hint">${describeShape(s)}${s.groupId?' — part of a fused object; the dose applies to all its members.':''}</div>`;
+  geomFields.innerHTML=html;
+  const rEl=document.getElementById('gR'), dEl=document.getElementById('gD');
+  if(rEl&&dEl){ rEl.oninput=()=>dEl.value=(2*(parseFloat(rEl.value)||0)).toFixed(4); dEl.oninput=()=>rEl.value=((parseFloat(dEl.value)||0)/2).toFixed(4); }
+  geomBack.classList.add('show');
+}
+function applyGeomDialog(){
+  const s=geomTarget; if(!s){ geomBack.classList.remove('show'); return; }
+  pushUndo();
+  const g=id=>{ const el=document.getElementById(id); const v=el? parseFloat(el.value):NaN; return Number.isFinite(v)? v : null; };
+  const nx=g('gX'), ny=g('gY'); if(nx!==null) s.cx=nx; if(ny!==null) s.cy=ny;
+  const rot=g('gRot'); if(rot!==null) s.rot=rot*Math.PI/180;
+  if(s.type==='rect'){ const w=g('gW'), h=g('gH'); if(w!==null) s.hw=Math.max(w,1e-4)/2; if(h!==null) s.hh=Math.max(h,1e-4)/2; }
+  else if(s.type==='circle'){ const r=g('gR'); if(r!==null) s.r=Math.max(r,1e-4); }
+  else {
+    const w=g('gW'), h=g('gH'), bb=bboxLocal(s);
+    if(w!==null && bb.w>1e-9){ const k=Math.max(w,1e-4)/bb.w; s.pts.forEach(p=>p.x*=k); }
+    if(h!==null && bb.h>1e-9){ const k=Math.max(h,1e-4)/bb.h; s.pts.forEach(p=>p.y*=k); }
+  }
+  const dose=g('gDose');
+  if(dose!==null){ const key=groupKeyOf(s); shapes.forEach(t=>{ if(groupKeyOf(t)===key){ t.dose=dose; t.writeDose=null; } }); }
+  geomBack.classList.remove('show'); geomTarget=null;
+  updateSelectionUI(); invalidatePC('geometry edited');
+}
+document.getElementById('geomApply').onclick=applyGeomDialog;
+document.getElementById('geomCancel').onclick=()=>{ geomBack.classList.remove('show'); geomTarget=null; };
+geomBack.onclick=e=>{ if(e.target===geomBack){ geomBack.classList.remove('show'); geomTarget=null; } };
+
+function promptDose(s){
+  const key=groupKeyOf(s);
+  const v=prompt('Dose for this object (µC/cm²):', (s.dose??nominalDose).toFixed(2));
+  if(v===null) return;
+  const d=parseFloat(v); if(!Number.isFinite(d)) return;
+  pushUndo(); shapes.forEach(t=>{ if(groupKeyOf(t)===key){ t.dose=d; t.writeDose=null; } });
+  updateSelectionUI(); invalidatePC('dose changed');
+}
+
+/* ============================================================
+   8. Hit testing
+   ============================================================ */
+function tolW(){ return 7*micronsPerPixel; }
+function hitLineHandle(w){
+  const t=tolW()*1.3;
+  const dm=Math.hypot(w.x-(lineA.x+lineB.x)/2, w.y-(lineA.y+lineB.y)/2);
+  const da=Math.hypot(w.x-lineA.x, w.y-lineA.y), db=Math.hypot(w.x-lineB.x, w.y-lineB.y);
+  const best=Math.min(da,db,dm);
+  if(best>t) return null;
+  return best===da? 'A' : best===db? 'B' : 'M';
+}
+function hitHandle(w){
+  const t=tolW();
+  for(const s of selectedShapes()){
+    const rh=rotHandleLocal(s), rw=toWorld(s,rh.x,rh.y);
+    if(Math.hypot(w.x-rw.x, w.y-rw.y)<=t) return {shape:s, kind:'rot'};
+    const hs=handlesLocal(s);
+    for(let i=0;i<hs.length;i++){
+      const hw=toWorld(s,hs[i].x,hs[i].y);
+      if(Math.hypot(w.x-hw.x, w.y-hw.y)<=t) return {shape:s, kind:'corner', index:i};
+    }
+  }
+  return null;
+}
+function hitEdge(w){
+  const t=tolW();
+  for(let i=shapes.length-1;i>=0;i--){ if(Math.abs(sdShape(shapes[i],w.x,w.y))<=t) return shapes[i]; }
+  return null;
+}
+function hitAny(w){
+  const e=hitEdge(w); if(e) return e;
+  for(let i=shapes.length-1;i>=0;i--){ if(insideShape(shapes[i],w.x,w.y)) return shapes[i]; }
+  return null;
+}
+
+/* ============================================================
+   9. Mouse interaction on the map — no modes
+   ============================================================ */
+let drag=null;     // {kind, ...}
+let hoverPt=null;
+events.oncontextmenu=e=>e.preventDefault();
+
+function evPt(e){ const r=events.getBoundingClientRect(); return {sx:e.clientX-r.left, sy:e.clientY-r.top}; }
+
+/* the context menu opens on right-button RELEASE, so a right-drag can be a marquee */
+function openContextMenuAt(w, clientX, clientY){
+  const s=hitAny(w);
+  if(s && !selection.has(s.id)) selectShape(s,false);
+  const items = s ? [
+    {label:'Size & rotation…', fn:()=>openGeomDialog(s)},
+    {label:'Set dose…', fn:()=>promptDose(s)},
+    '-',
+    {label:'Duplicate', fn:duplicateSelection},
+    {label:'Fuse selected', fn:fuseSelection, disabled:new Set(selectedShapes().map(groupKeyOf)).size<2},
+    {label:'Un-fuse', fn:splitSelection, disabled:!s.groupId},
+    '-',
+    {label:'Delete', fn:deleteSelection},
+    {label:'Delete all', fn:deleteAll}
+  ] : [
+    {label:'Rectangle here…', fn:()=>{ pushUndo(); const r=makeRect(snapV(w.x),snapV(w.y),fixedW/2,fixedL/2,nominalDose); shapes.push(r); selection=new Set([r.id]); updateSelectionUI(); invalidatePC('rectangle added'); openGeomDialog(r); }},
+    '-',
+    {label:'Fit view to pattern', fn:fitView},
+    {label:'Reset view', fn:resetView},
+    '-',
+    {label:'Delete all', fn:deleteAll}
+  ];
+  openMenu(clientX, clientY, items);
+  scheduleRender();
+}
+
+
+
+/* Rubber-band select: any shape whose bounding box the box touches. Fused
+   objects come along as a whole, so a marquee can never split one. */
+function applyMarquee(additive){
+  if(!marquee) return;
+  const x1=Math.min(marquee.x1,marquee.x2), x2=Math.max(marquee.x1,marquee.x2);
+  const y1=Math.min(marquee.y1,marquee.y2), y2=Math.max(marquee.y1,marquee.y2);
+  if((x2-x1)<1e-9 && (y2-y1)<1e-9) return;
+  if(!additive) selection.clear();
+  for(const s of shapes){
+    const bb=bboxWorld(s);
+    if(bb.x2<x1 || bb.x1>x2 || bb.y2<y1 || bb.y1>y2) continue;
+    groupMembers(s).forEach(t=>selection.add(t.id));
+  }
+  updateSelectionUI();
+}
+
+
+/* ---- tool palette: the only thing it changes is what a drag on empty space does ---- */
+const TOOL_HINT={
+  select:'drag on empty space → rubber-band select',
+  rect:'drag on empty space → new rectangle',
+  circle:'drag on empty space → new circle (centre outwards)',
+  poly:'drag → freehand outline, or click corner by corner'
+};
+function setTool(t){
+  tool=t;
+  if(t!=='poly' && pendingPoly){ pendingPoly=null; }
+  for(const [id,k] of [['toolSelect','select'],['toolRect','rect'],['toolCircle','circle'],['toolPoly','poly']])
+    document.getElementById(id).classList.toggle('active', k===t);
+  document.getElementById('toolHint').textContent=TOOL_HINT[t]||'';
+  events.style.cursor=(t==='select')?'default':'crosshair';
+  scheduleRender();
+}
+document.getElementById('toolSelect').onclick=()=>setTool('select');
+document.getElementById('toolRect').onclick=()=>setTool('rect');
+document.getElementById('toolCircle').onclick=()=>setTool('circle');
+document.getElementById('toolPoly').onclick=()=>setTool('poly');
+
+function beginMarquee(w, additive){
+  drag={kind:'marquee', start:w, shift:additive};
+  marquee={x1:w.x, y1:w.y, x2:w.x, y2:w.y};
+  if(!additive){ selection.clear(); updateSelectionUI(); }
+}
+
+/* Starting and updating the shape being rubber-banded, shared by the empty-space
+   press and by a press on a shape that turns into a drag. */
+function startDraw(down, kind){
+  if(kind==='circle'){
+    draft=makeCircle(snapV(down.x), snapV(down.y), 1e-4, nominalDose);
+    drag={kind:'drawCircle', centre:{x:draft.cx, y:draft.cy}};
+  } else if(fixedEnable){
+    draft=makeRect(snapV(down.x)+fixedW/2, snapV(down.y)+fixedL/2, fixedW/2, fixedL/2, nominalDose);
+    drag={kind:'stamp'};
+  } else {
+    const p=snapPt(down);
+    draft=makeRect(p.x, p.y, 1e-4, 1e-4, nominalDose);
+    drag={kind:'drawRect', start:p};
+  }
+}
+function updateDraw(w){
+  if(!draft || !drag) return;
+  if(drag.kind==='drawRect'){
+    const p=snapPt(w);
+    draft.cx=(drag.start.x+p.x)/2; draft.cy=(drag.start.y+p.y)/2;
+    draft.hw=Math.max(Math.abs(p.x-drag.start.x)/2,1e-4);
+    draft.hh=Math.max(Math.abs(p.y-drag.start.y)/2,1e-4);
+  } else if(drag.kind==='drawCircle'){
+    draft.r=Math.max(Math.hypot(w.x-drag.centre.x, w.y-drag.centre.y),1e-4);
+    if(snapEnable) draft.r=Math.max(snapV(draft.r), gridUm/2);
+  } else if(drag.kind==='stamp'){
+    const p=snapPt(w);
+    draft.cx=p.x+fixedW/2; draft.cy=p.y+fixedL/2;
+  }
+}
+
+events.addEventListener('mousedown', e=>{
+  closeMenu();
+  const {sx,sy}=evPt(e); const w=screenToWorld(sx,sy);
+
+  if(e.button===2){ // right press: menu on release, marquee if dragged
+    drag={kind:'rightPress', down:w, sx, sy, clientX:e.clientX, clientY:e.clientY, shift:e.shiftKey};
+    e.preventDefault();
+    return;
+  }
+  if(e.button===1 || e.altKey){ drag={kind:'pan', sx, sy, origin0:{...origin}}; events.style.cursor='grabbing'; e.preventDefault(); return; }
+  if(e.button!==0) return;
+
+  // mid-polygon, every click belongs to the polygon
+  if(pendingPoly && tool==='poly' && !e.shiftKey){ drag={kind:'lasso', pts:[w], moved:false, down:w}; return; }
+
+  const lh=hitLineHandle(w);
+  if(lh){ drag={kind:'line', which:lh, start:w, a0:{...lineA}, b0:{...lineB}}; return; }
+
+  // Shift is a selection modifier, so it must beat the reshape handles
+  const h=e.shiftKey? null : hitHandle(w);
+  if(h){
+    pushUndo();
+    if(h.kind==='rot') drag={kind:'rot', shape:h.shape, rot0:h.shape.rot, ang0:Math.atan2(w.y-h.shape.cy, w.x-h.shape.cx)};
+    else drag={kind:'corner', shape:h.shape, index:h.index};
+    return;
+  }
+
+  const edge=e.shiftKey? null : hitEdge(w);
+  if(edge){
+    if(!selection.has(edge.id)) selectShape(edge,false);
+    pushUndo();
+    drag={kind:'move', start:w, moved:false, orig:selectedShapes().map(s=>({s, cx:s.cx, cy:s.cy}))};
+    scheduleRender();
+    return;
+  }
+
+  // Pressing anywhere ON a shape — outline or interior. Releasing without moving
+  // selects it (Shift toggles it in or out); dragging starts a new shape instead.
+  // Deciding on release means building a selection is not a test of aim.
+  const onShape=hitAny(w);
+  if(onShape){ drag={kind:'pick', shape:onShape, add:e.shiftKey, sx, sy, down:w}; return; }
+
+  // empty space — the tool decides, except that Shift always means "select more"
+  if(e.shiftKey || tool==='select'){ beginMarquee(w, e.shiftKey); return; }
+  if(tool==='poly'){ drag={kind:'lasso', pts:[w], moved:false, down:w}; return; }
+  selection.clear(); updateSelectionUI();
+  pushUndo();
+  startDraw(w, tool);
+  updateDraw(w);
+  scheduleRender(true);
+});
+
+events.addEventListener('mousemove', e=>{
+  const {sx,sy}=evPt(e); const w=screenToWorld(sx,sy);
+  hoverPt=w; updateInspectBox();
+
+  if(!drag){
+    if(pendingPoly){ pendingPoly.cursor=w; scheduleRender(true); }
+    // cursor feedback
+    let c=(tool==='select')?'default':'crosshair';
+    if(e.altKey) c='grab';
+    else if(hitLineHandle(w)) c='move';
+    else if(hitHandle(w)) c='pointer';
+    else if(hitEdge(w) || (tool==='select' && hitAny(w))) c='move';
+    events.style.cursor=c;
+    return;
+  }
+
+  switch(drag.kind){
+    case 'rightPress': {
+      if(Math.hypot(sx-drag.sx, sy-drag.sy)>4){
+        drag.kind='marquee'; drag.start=drag.down;
+        marquee={x1:drag.down.x, y1:drag.down.y, x2:w.x, y2:w.y};
+        scheduleRender(true);
+      }
+      break;
+    }
+    case 'marquee': {
+      marquee.x2=w.x; marquee.y2=w.y; scheduleRender(true);
+      break;
+    }
+    case 'pick': {
+      if(Math.hypot(sx-drag.sx, sy-drag.sy)<=4) break;   // still a click, not a drag
+      const from=drag;
+      if(from.add){                       // Shift-drag: grow the selection
+        beginMarquee(from.down, true);
+        marquee.x2=w.x; marquee.y2=w.y;
+      } else if(tool==='select'){         // Select tool: drag anywhere on a shape moves it
+        if(!selection.has(from.shape.id)) selectShape(from.shape,false);
+        pushUndo();
+        drag={kind:'move', start:from.down, moved:true, orig:selectedShapes().map(s=>({s, cx:s.cx, cy:s.cy}))};
+        const dx=w.x-from.down.x, dy=w.y-from.down.y;
+        for(const o of drag.orig){ o.s.cx=snapEnable?snapV(o.cx+dx):o.cx+dx; o.s.cy=snapEnable?snapV(o.cy+dy):o.cy+dy; }
+        invalidatePC('shape moved', true);
+        break;
+      } else if(tool==='poly'){
+        selection.clear(); updateSelectionUI();
+        drag={kind:'lasso', pts:[from.down, w], moved:true, down:from.down};
+      } else {                            // a drawing tool: draw over the shape
+        selection.clear(); updateSelectionUI();
+        pushUndo();
+        startDraw(from.down, tool);
+        updateDraw(w);
+      }
+      scheduleRender(true);
+      break;
+    }
+    case 'pan': {
+      origin={x:drag.origin0.x-(sx-drag.sx)*micronsPerPixel, y:drag.origin0.y-(sy-drag.sy)*micronsPerPixel};
+      invalidatePC('view panned', true);
+      break;
+    }
+    case 'line': {
+      const p=snapPt(w);
+      if(drag.which==='A') lineA=p;
+      else if(drag.which==='B') lineB=p;
+      else { const dx=w.x-drag.start.x, dy=w.y-drag.start.y; lineA={x:drag.a0.x+dx, y:drag.a0.y+dy}; lineB={x:drag.b0.x+dx, y:drag.b0.y+dy}; }
+      scheduleRender(true);
+      break;
+    }
+    case 'move': {
+      const dx=w.x-drag.start.x, dy=w.y-drag.start.y;
+      if(Math.abs(dx)>1e-9||Math.abs(dy)>1e-9) drag.moved=true;
+      for(const o of drag.orig){ o.s.cx=snapEnable? snapV(o.cx+dx) : o.cx+dx; o.s.cy=snapEnable? snapV(o.cy+dy) : o.cy+dy; }
+      invalidatePC('shape moved', true);
+      break;
+    }
+    case 'corner': {
+      const s=drag.shape, p=toLocal(s,w.x,w.y);
+      if(s.type==='rect'){
+        const hs=handlesLocal(s), opp=hs[(drag.index+2)%4];
+        const c0=toWorld(s,(p.x+opp.x)/2,(p.y+opp.y)/2);
+        s.hw=Math.max(Math.abs(p.x-opp.x)/2,1e-4); s.hh=Math.max(Math.abs(p.y-opp.y)/2,1e-4);
+        s.cx=snapEnable? snapV(c0.x):c0.x; s.cy=snapEnable? snapV(c0.y):c0.y;
+      } else if(s.type==='circle'){
+        s.r=Math.max(Math.hypot(p.x,p.y),1e-4);
+      } else {
+        s.pts[drag.index]={x:p.x, y:p.y};
+      }
+      invalidatePC('shape reshaped', true);
+      break;
+    }
+    case 'rot': {
+      const s=drag.shape;
+      let ang=drag.rot0 + (Math.atan2(w.y-s.cy, w.x-s.cx) - drag.ang0);
+      if(e.shiftKey){ const st=Math.PI/12; ang=Math.round(ang/st)*st; }
+      s.rot=ang;
+      invalidatePC('shape rotated', true);
+      break;
+    }
+    case 'drawRect': { updateDraw(w); scheduleRender(true); break; }
+    case 'drawCircle': { updateDraw(w); scheduleRender(true); break; }
+    case 'stamp': { updateDraw(w); scheduleRender(true); break; }
+    case 'lasso': {
+      const last=drag.pts[drag.pts.length-1];
+      if(Math.hypot(w.x-last.x, w.y-last.y) > 1.5*micronsPerPixel){ drag.pts.push(w); drag.moved=true; }
+      if(drag.pts.length>2){ draft=makePoly(drag.pts, nominalDose); }
+      scheduleRender(true);
+      break;
+    }
+  }
+});
+
+window.addEventListener('mouseup', e=>{
+  if(!drag) return;
+  const d=drag; drag=null;
+  events.style.cursor=(tool==='select')?'default':'crosshair';
+
+  if(d.kind==='rightPress'){ openContextMenuAt(d.down, d.clientX, d.clientY); return; }
+  if(d.kind==='marquee'){ applyMarquee(d.shift); marquee=null; scheduleRender(); return; }
+  if(d.kind==='pick'){ selectShape(d.shape, d.add); scheduleRender(); return; }
+
+  if(d.kind==='drawRect' || d.kind==='drawCircle' || d.kind==='stamp'){
+    const tiny = (draft.type==='rect' && (draft.hw<=2e-4 || draft.hh<=2e-4)) || (draft.type==='circle' && draft.r<=2e-4);
+    if(draft && !tiny){ shapes.push(draft); selection=new Set([draft.id]); draft=null; updateSelectionUI(); invalidatePC('shape added'); }
+    else { draft=null; undoStack.pop(); updateUndoButtons(); updateSelectionUI(); scheduleRender(); }
+    return;
+  }
+  if(d.kind==='lasso'){
+    if(d.moved && d.pts.length>=3){
+      const simp=rdp(d.pts, Math.max(3*micronsPerPixel, gridUm*0.2));
+      if(simp.length>=3){ pushUndo(); const p=makePoly(simp, nominalDose); shapes.push(p); selection=new Set([p.id]); }
+    } else {
+      // Ctrl-click without dragging: build a polygon corner by corner
+      if(!pendingPoly) pendingPoly={pts:[]};
+      const p=snapPt(d.down);
+      if(pendingPoly.pts.length>=3 && Math.hypot(p.x-pendingPoly.pts[0].x, p.y-pendingPoly.pts[0].y)<tolW()) closePendingPoly();
+      else pendingPoly.pts.push(p);
+    }
+    draft=null; updateSelectionUI(); invalidatePC('polygon');
+    return;
+  }
+  if(d.kind==='move' && !d.moved){ undoStack.pop(); updateUndoButtons(); }
+  if(d.kind==='pan' || d.kind==='move' || d.kind==='corner' || d.kind==='rot'){ invalidatePC(null); }
+  updateSelectionUI(); scheduleRender();
+});
+
+function closePendingPoly(){
+  if(pendingPoly && pendingPoly.pts.length>=3){
+    pushUndo();
+    const p=makePoly(pendingPoly.pts, nominalDose);
+    shapes.push(p); selection=new Set([p.id]);
+  }
+  pendingPoly=null; updateSelectionUI(); invalidatePC('polygon closed');
+}
+events.addEventListener('dblclick', e=>{
+  const {sx,sy}=evPt(e); const w=screenToWorld(sx,sy);
+  if(pendingPoly){ closePendingPoly(); return; }
+  const s=hitAny(w); if(s){ selectShape(s,false); openGeomDialog(s); }
+});
+
+events.addEventListener('wheel', e=>{
+  e.preventDefault();
+  const {sx,sy}=evPt(e);
+  const factor=(-e.deltaY>0)?0.9:1.1;
+  const before=screenToWorld(sx,sy);
+  micronsPerPixel=clamp(micronsPerPixel*factor,0.002,5);
+  const after=screenToWorld(sx,sy);
+  origin={x:origin.x+(before.x-after.x), y:origin.y+(before.y-after.y)};
+  document.getElementById('mpp').value=micronsPerPixel.toFixed(3);
+  invalidatePC('view zoomed', true);
+},{passive:false});
+
+function updateInspectBox(){
+  const box=document.getElementById('inspectBox');
+  if(!hoverPt){ box.innerHTML='Move the pointer over the map.'; return; }
+  const des=designDoseAt(hoverPt.x,hoverPt.y), del=deliveredDoseAt(hoverPt.x,hoverPt.y);
+  const ratio=des>1e-9? (100*del/des).toFixed(1)+'% of design' : '—';
+  box.innerHTML=`(${hoverPt.x.toFixed(3)}, ${hoverPt.y.toFixed(3)}) µm<br>`
+    +`Designed: <b>${des.toFixed(2)}</b> µC/cm²<br>`
+    +`Delivered (PSF): <b>${del.toFixed(2)}</b> µC/cm²<br>`
+    +`<span class="hint">${ratio} &middot; ${(100*del/Math.max(1e-9,nominalDose)).toFixed(1)}% of nominal</span>`;
+}
+
+/* ---- view helpers ---- */
+function fitView(){
+  if(!shapes.length){ resetView(); return; }
+  let x1=Infinity,y1=Infinity,x2=-Infinity,y2=-Infinity;
+  for(const s of shapes){ const bb=bboxWorld(s); x1=Math.min(x1,bb.x1); y1=Math.min(y1,bb.y1); x2=Math.max(x2,bb.x2); y2=Math.max(y2,bb.y2); }
+  const padF=0.12, w=(x2-x1)||1, h=(y2-y1)||1;
+  x1-=w*padF; x2+=w*padF; y1-=h*padF; y2+=h*padF;
+  micronsPerPixel=clamp(Math.max((x2-x1)/width,(y2-y1)/height),0.002,5);
+  origin={x:(x1+x2)/2-width*micronsPerPixel/2, y:(y1+y2)/2-height*micronsPerPixel/2};
+  document.getElementById('mpp').value=micronsPerPixel.toFixed(3);
+  invalidatePC('view fitted');
+}
+function resetView(){
+  micronsPerPixel=0.2; origin={x:0,y:0};
+  document.getElementById('mpp').value='0.2';
+  invalidatePC('view reset');
+}
+document.getElementById('btnFit').onclick=fitView;
+document.getElementById('btnResetView').onclick=resetView;
+
+/* ============================================================
+   10. Keyboard
+   ============================================================ */
+document.addEventListener('keydown', ev=>{
+  const tag=(document.activeElement&&document.activeElement.tagName)||'';
+  const typing = tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA';
+  if(ev.key==='Escape'){
+    if(geomBack.classList.contains('show')){ geomBack.classList.remove('show'); geomTarget=null; return; }
+    if(helpBack.classList.contains('show')){ helpBack.classList.remove('show'); return; }
+    closeMenu();
+    if(pendingPoly){ pendingPoly=null; scheduleRender(); return; }
+    if(draft){ draft=null; drag=null; scheduleRender(); return; }
+    if(tool!=='select'){ setTool('select'); return; }
+    selection.clear(); updateSelectionUI(); scheduleRender(); return;
+  }
+  if(typing){ if(ev.key==='Enter' && geomBack.classList.contains('show')) applyGeomDialog(); return; }
+
+  const mod=ev.ctrlKey||ev.metaKey;
+  if(mod && ev.key.toLowerCase()==='z'){ ev.preventDefault(); ev.shiftKey? doRedo() : doUndo(); return; }
+  if(mod && ev.key.toLowerCase()==='y'){ ev.preventDefault(); doRedo(); return; }
+  if(mod && ev.key.toLowerCase()==='a'){ ev.preventDefault(); selection=new Set(shapes.map(s=>s.id)); updateSelectionUI(); scheduleRender(); return; }
+  if(mod && ev.key.toLowerCase()==='d'){ ev.preventDefault(); duplicateSelection(); return; }
+  if(ev.key==='Delete'||ev.key==='Backspace'){ ev.preventDefault(); deleteSelection(); return; }
+  if(ev.key==='Enter'){ if(pendingPoly) closePendingPoly(); return; }
+  if(ev.key==='1'){ setTool('select'); return; }
+  if(ev.key==='2'){ setTool('rect'); return; }
+  if(ev.key==='3'){ setTool('circle'); return; }
+  if(ev.key==='4'){ setTool('poly'); return; }
+  if(ev.key==='f'||ev.key==='F'){ fitView(); return; }
+  if(ev.key==='r'||ev.key==='R'){ resetView(); return; }
+  if(ev.key==='g'||ev.key==='G'){ const el=document.getElementById('snapEnable'); el.checked=!el.checked; snapEnable=el.checked; return; }
+  if(ev.key.startsWith('Arrow')){
+    const sel=selectedShapes(); if(!sel.length) return;
+    ev.preventDefault();
+    const stp=(gridUm||1)*(ev.shiftKey?10:1);
+    const dx=(ev.key==='ArrowRight'?stp:ev.key==='ArrowLeft'?-stp:0);
+    const dy=(ev.key==='ArrowDown'?stp:ev.key==='ArrowUp'?-stp:0);
+    pushUndo(); sel.forEach(s=>{ s.cx+=dx; s.cy+=dy; });
+    updateSelectionUI(); invalidatePC('shape nudged');
+  }
+});
+
+/* ============================================================
+   11. Control wiring
+   ============================================================ */
+function bindNum(id, fn){ const el=document.getElementById(id); el.oninput=e=>fn(parseFloat(e.target.value)); return el; }
+bindNum('nominalDose', v=>{ nominalDose=Number.isFinite(v)?v:0; updateInspectBox(); });
+bindNum('mpp', v=>{ micronsPerPixel=clamp(Number.isFinite(v)?v:0.2,0.002,5); invalidatePC('zoom changed'); });
+bindNum('heatStep', v=>{ heatStep=clamp(Math.round(v)||4,1,20); scheduleRender(); });
+bindNum('heatMax', v=>{ heatMax=Math.max(1,v||200); scheduleRender(); });
+bindNum('keV', v=>{ keV=Math.max(10,v||100); updatePSFOut(); invalidatePC('beam energy changed'); });
+bindNum('eta', v=>{ eta=clamp(Number.isFinite(v)?v:0.7,0,1); invalidatePC('η changed'); });
+bindNum('gridUm', v=>{ gridUm=Math.max(0.01,v||1); scheduleRender(); });
+bindNum('gridMajor', v=>{ gridMajor=Math.max(2,Math.round(v)||5); scheduleRender(); });
+bindNum('fixedW', v=>{ fixedW=Math.max(0.001,v||1); });
+bindNum('fixedL', v=>{ fixedL=Math.max(0.001,v||1); });
+document.getElementById('substrate').onchange=e=>{ substrate=e.target.value; updatePSFOut(); invalidatePC('substrate changed'); };
+document.getElementById('fixedEnable').onchange=e=>{ fixedEnable=!!e.target.checked; };
+document.getElementById('snapEnable').onchange=e=>{ snapEnable=!!e.target.checked; };
+document.getElementById('heatCmap').onchange=e=>{ heatCmapSel=e.target.value; if(lastPCResult) drawRasterPreview(lastPCResult); scheduleRender(); };
+document.getElementById('heatSource').onchange=e=>{
+  const val=e.target.value;
+  if((val==='write_after'||val==='delivered_after'||val==='correction') && !lastPCResult){
+    alert('Run Proximity Correction first — that field does not exist yet.');
+    e.target.value=heatSourceSel; return;
+  }
+  heatSourceSel=val; scheduleRender();
+};
+function updatePSFOut(){ document.getElementById('alphaOut').value=getAlpha().toFixed(2); document.getElementById('betaOut').value=getBeta().toFixed(0); }
+document.getElementById('btnEditGeom').onclick=()=>{ const s=selectedShapes()[0]; if(s) openGeomDialog(s); };
+
+/* ============================================================
+   12. Line profile chart
+   ============================================================ */
+function sampleAlongLine(arrPick,N){
+  if(!lastPCResult || !showCorrectedCurve) return null;
+  const pc=lastPCResult, a=arrPick(pc); if(!a || !a.length) return null;
+  const out=new Array(N+1);
+  for(let i=0;i<=N;i++){ const t=i/N; out[i]=sampleRasterAt(a,pc.w,pc.h, lerp(lineA.x,lineB.x,t), lerp(lineA.y,lineB.y,t)); }
+  return out;
+}
+function renderChart(){
+  const svg=document.getElementById('chartContent'); svg.innerHTML='';
+  const W=1152,H=220,L=46,R=10,T=14,B=26, vw=W-L-R, vh=H-T-B, N=300;
+  const dDesign=[], dSim=[];
+  const dTarget=sampleAlongLine(pc=>pc.target,N);
+  const dCorr=sampleAlongLine(pc=>pc.delivered,N);
+  let maxDose=1;
+  for(let i=0;i<=N;i++){
+    const t=i/N, x=lerp(lineA.x,lineB.x,t), y=lerp(lineA.y,lineB.y,t);
+    const a=designDoseAt(x,y), b=deliveredDoseAt(x,y);
+    dDesign.push(a); dSim.push(b);
+    if(a>maxDose) maxDose=a; if(b>maxDose) maxDose=b;
+    if(dCorr && dCorr[i]>maxDose) maxDose=dCorr[i];
+    if(dTarget && dTarget[i]>maxDose) maxDose=dTarget[i];
+  }
+  maxDose*=1.05;
+  const NS='http://www.w3.org/2000/svg';
+  const add=(tag,attrs,text)=>{ const e=document.createElementNS(NS,tag); for(const k in attrs) e.setAttribute(k,attrs[k]); if(text!=null) e.textContent=text; svg.appendChild(e); return e; };
+  // gridlines + y ticks
+  for(let k=0;k<=4;k++){
+    const yy=T+vh*(1-k/4);
+    add('line',{x1:L,y1:yy,x2:L+vw,y2:yy,stroke:'#f0f0f0'});
+    add('text',{x:L-6,y:yy+3,'font-size':9,fill:'#666','text-anchor':'end'},(maxDose*k/4).toFixed(0));
+  }
+  const len=Math.hypot(lineB.x-lineA.x, lineB.y-lineA.y);
+  for(let k=0;k<=5;k++){
+    const xx=L+vw*k/5;
+    add('line',{x1:xx,y1:T+vh,x2:xx,y2:T+vh+4,stroke:'#aaa'});
+    add('text',{x:xx,y:T+vh+15,'font-size':9,fill:'#666','text-anchor':'middle'},(len*k/5).toFixed(2));
+  }
+  add('line',{x1:L,y1:T,x2:L,y2:T+vh,stroke:'#aaa'});
+  add('line',{x1:L,y1:T+vh,x2:L+vw,y2:T+vh,stroke:'#aaa'});
+  const path=vals=>{ let d=''; for(let i=0;i<vals.length;i++){ const x=L+(i/(vals.length-1))*vw, y=T+vh*(1-vals[i]/maxDose); d+=(i?'L':'M')+x.toFixed(1)+','+y.toFixed(1)+' '; } return d.trim(); };
+  const addPath=(d,color,dash)=>{ const a={d,fill:'none',stroke:color,'stroke-width':1.6}; if(dash) a['stroke-dasharray']=dash; add('path',a); };
+  addPath(path(dDesign),'#2a7');
+  if(dTarget) addPath(path(dTarget),'#2a7','6 4');
+  addPath(path(dSim),'#000');
+  if(dCorr) addPath(path(dCorr),'#d13');
+  add('text',{x:L+vw,y:T+vh+22,'font-size':10,fill:'#444','text-anchor':'end'},'distance along line (µm)');
+  add('text',{x:4,y:T-4,'font-size':10,fill:'#444'},'dose (µC/cm²)');
+}
+
+/* ============================================================
+   13. Proximity correction — regularised Wiener deconvolution
+   ============================================================ */
+const pcCanvas=document.getElementById('pcCanvas'), pcCtx=pcCanvas.getContext('2d');
+const pcLegend=document.getElementById('pcLegend'), pcLctx=pcLegend.getContext('2d');
+const pcWrap=document.getElementById('pcWrap'), pcStatus=document.getElementById('pcStatus');
+const pcLambda=document.getElementById('pcLambda'), pcGrid=document.getElementById('pcGrid');
+const pcEdge=document.getElementById('pcEdge'), pcMax=document.getElementById('pcMax');
+let lastPCResult=null, showCorrectedCurve=false, pcWorker=null;
+
+function invalidatePC(reason, fast){
+  if(lastPCResult || showCorrectedCurve){
+    lastPCResult=null; showCorrectedCurve=false;
+    pcWrap.style.display='none';
+    if(reason) pcStatus.innerHTML=`Invalidated (${reason}). Press <b>Proximity Correction</b> to recompute.`;
+    if(heatSourceSel==='write_after'||heatSourceSel==='delivered_after'||heatSourceSel==='correction'){
+      heatSourceSel='delivered_pre'; document.getElementById('heatSource').value='delivered_pre';
+    }
+  }
+  scheduleRender(fast);
+}
+pcGrid.onchange=()=>invalidatePC('raster size changed');
+pcEdge.onchange=()=>invalidatePC('edge handling changed');
+pcLambda.oninput=()=>{ if(lastPCResult) pcStatus.innerHTML='λ changed — press <b>Proximity Correction</b> to recompute.'; };
+pcMax.oninput=()=>{ if(lastPCResult) pcStatus.innerHTML='Max dose changed — press <b>Proximity Correction</b> to recompute.'; };
+
+/* worker: FFT Wiener deconvolution of the design target with the double-Gaussian PSF */
+const PC_WORKER_SRC = [
+"function isPow2(n){ return (n & (n-1))===0; }",
+"function nextPow2(n){ let p=1; while(p<n) p<<=1; return p; }",
+"function toLocal(s,x,y){ var dx=x-s.cx, dy=y-s.cy, c=Math.cos(-s.rot), sn=Math.sin(-s.rot); return {x:dx*c-dy*sn, y:dx*sn+dy*c}; }",
+"function insideShape(s,x,y){",
+"  var p=toLocal(s,x,y);",
+"  if(s.type==='rect') return Math.abs(p.x)<=s.hw && Math.abs(p.y)<=s.hh;",
+"  if(s.type==='circle') return (p.x*p.x+p.y*p.y)<=s.r*s.r;",
+"  var pts=s.pts, inside=false;",
+"  for(var i=0,j=pts.length-1;i<pts.length;j=i++){",
+"    var a=pts[j], b=pts[i];",
+"    if(((a.y>p.y)!==(b.y>p.y)) && (p.x < (b.x-a.x)*(p.y-a.y)/((b.y-a.y)||1e-12)+a.x)) inside=!inside;",
+"  }",
+"  return inside;",
+"}",
+"function buildDesignTarget(groups, view, W, H){",
+"  var b=new Float32Array(W*H);",
+"  var sx=(view.x2-view.x1)/W, sy=(view.y2-view.y1)/H;",
+"  for(var j=0;j<H;j++){",
+"    var y=view.y1+(j+0.5)*sy;",
+"    for(var i=0;i<W;i++){",
+"      var x=view.x1+(i+0.5)*sx, d=0;",
+"      for(var g=0; g<groups.length; g++){",
+"        var G=groups[g]; if(!G.dose) continue;",
+"        for(var m=0;m<G.members.length;m++){ if(insideShape(G.members[m],x,y)){ d+=G.dose; break; } }",
+"      }",
+"      b[j*W+i]=d;",
+"    }",
+"  }",
+"  return b;",
+"}",
+"function bitReverse(n,bits){ var rev=0; for(var i=0;i<bits;i++){ rev=(rev<<1)|(n&1); n>>=1; } return rev; }",
+"function fft1d(re,im,inverse){",
+"  var N=re.length, bits=Math.log2(N)|0;",
+"  for(var i=0;i<N;i++){ var j=bitReverse(i,bits); if(j>i){ var tr=re[i]; re[i]=re[j]; re[j]=tr; var ti=im[i]; im[i]=im[j]; im[j]=ti; } }",
+"  for(var size=2;size<=N;size<<=1){",
+"    var half=size>>1, theta=(inverse?-1:1)*2*Math.PI/size;",
+"    var wpr=Math.cos(theta), wpi=Math.sin(theta);",
+"    for(var i2=0;i2<N;i2+=size){",
+"      var wr=1, wi=0;",
+"      for(var k=0;k<half;k++){",
+"        var i0=i2+k, i1=i2+k+half;",
+"        var tr2=wr*re[i1]-wi*im[i1], ti2=wr*im[i1]+wi*re[i1];",
+"        re[i1]=re[i0]-tr2; im[i1]=im[i0]-ti2; re[i0]+=tr2; im[i0]+=ti2;",
+"        var tmp=wr*wpr-wi*wpi; wi=wr*wpi+wi*wpr; wr=tmp;",
+"      }",
+"    }",
+"  }",
+"  if(inverse){ for(var q=0;q<N;q++){ re[q]/=N; im[q]/=N; } }",
+"}",
+"function fft2d(re,im,W,H,inverse){",
+"  var rowRe=new Float64Array(W), rowIm=new Float64Array(W);",
+"  for(var y=0;y<H;y++){",
+"    for(var x=0;x<W;x++){ rowRe[x]=re[y*W+x]; rowIm[x]=im[y*W+x]; }",
+"    fft1d(rowRe,rowIm,inverse);",
+"    for(var x2=0;x2<W;x2++){ re[y*W+x2]=rowRe[x2]; im[y*W+x2]=rowIm[x2]; }",
+"  }",
+"  var colRe=new Float64Array(H), colIm=new Float64Array(H);",
+"  for(var x3=0;x3<W;x3++){",
+"    for(var y2=0;y2<H;y2++){ colRe[y2]=re[y2*W+x3]; colIm[y2]=im[y2*W+x3]; }",
+"    fft1d(colRe,colIm,inverse);",
+"    for(var y3=0;y3<H;y3++){ re[y3*W+x3]=colRe[y3]; im[y3*W+x3]=colIm[y3]; }",
+"  }",
+"}",
+"function buildH(W,H,spanX,spanY,alpha_nm,beta_nm,eta){",
+"  var sigA=alpha_nm/1000, sigB=beta_nm/1000;",
+"  var Hf=new Float64Array(W*H);",
+"  for(var v=0;v<H;v++){",
+"    var fy=(v<=H/2? v : v-H)/spanY;",
+"    for(var u=0;u<W;u++){",
+"      var fx=(u<=W/2? u : u-W)/spanX;",
+"      var r2=fx*fx+fy*fy;",
+"      var G1=Math.exp(-2*Math.PI*Math.PI*sigA*sigA*r2);",
+"      var G2=Math.exp(-2*Math.PI*Math.PI*sigB*sigB*r2);",
+"      Hf[v*W+u]=(1/(1+eta))*G1 + (eta/(1+eta))*G2;",
+"    }",
+"  }",
+"  return Hf;",
+"}",
+"function wiener(b,W,H,spanX,spanY,alpha,beta,eta,K,maxClip){",
+"  var re=new Float64Array(W*H), im=new Float64Array(W*H);",
+"  for(var i=0;i<b.length;i++) re[i]=b[i];",
+"  fft2d(re,im,W,H,false);",
+"  var Hf=buildH(W,H,spanX,spanY,alpha,beta,eta);",
+"  for(var i2=0;i2<W*H;i2++){",
+"    var h=Hf[i2], m2=h*h;",
+"    var c=(m2/(m2+K))/Math.max(1e-12,m2);",
+"    re[i2]=h*re[i2]*c; im[i2]=h*im[i2]*c;",
+"  }",
+"  fft2d(re,im,W,H,true);",
+"  var x=new Float32Array(W*H);",
+"  for(var i3=0;i3<W*H;i3++) x[i3]=Math.max(0, Math.min(maxClip, re[i3]));",
+"  var re2=new Float64Array(W*H), im2=new Float64Array(W*H);",
+"  for(var i4=0;i4<W*H;i4++) re2[i4]=x[i4];",
+"  fft2d(re2,im2,W,H,false);",
+"  for(var i5=0;i5<W*H;i5++){ var h2=Hf[i5]; re2[i5]*=h2; im2[i5]*=h2; }",
+"  fft2d(re2,im2,W,H,true);",
+"  var del=new Float32Array(W*H);",
+"  for(var i6=0;i6<W*H;i6++) del[i6]=re2[i6];",
+"  return {x:x, delivered:del};",
+"}",
+"onmessage=function(ev){",
+"  var p=ev.data;",
+"  var W=p.gridN, H=p.gridN; if(!isPow2(W)) W=nextPow2(W); if(!isPow2(H)) H=nextPow2(H);",
+"  var spanX=p.view.x2-p.view.x1, spanY=p.view.y2-p.view.y1;",
+"  postMessage({type:'progress', msg:'building target raster ('+W+'×'+H+')'});",
+"  var b=buildDesignTarget(p.groups, p.view, W, H);",
+"  var out;",
+"  if(p.edge==='pad2'){",
+"    var PW=nextPow2(W*2), PH=nextPow2(H*2);",
+"    postMessage({type:'progress', msg:'FFT '+PW+'×'+PH+'…'});",
+"    var bp=new Float32Array(PW*PH);",
+"    var oX=Math.floor((PW-W)/2), oY=Math.floor((PH-H)/2);",
+"    for(var y=0;y<H;y++) for(var x=0;x<W;x++) bp[(y+oY)*PW+(x+oX)]=b[y*W+x];",
+"    var o=wiener(bp,PW,PH,spanX*PW/W,spanY*PH/H,p.alpha,p.beta,p.eta,Math.max(1e-6,p.lambda),p.maxDose);",
+"    var wc=new Float32Array(W*H), dc=new Float32Array(W*H);",
+"    for(var y2=0;y2<H;y2++) for(var x2=0;x2<W;x2++){ wc[y2*W+x2]=o.x[(y2+oY)*PW+(x2+oX)]; dc[y2*W+x2]=o.delivered[(y2+oY)*PW+(x2+oX)]; }",
+"    out={x:wc, delivered:dc};",
+"  } else {",
+"    postMessage({type:'progress', msg:'FFT '+W+'×'+H+'…'});",
+"    out=wiener(b,W,H,spanX,spanY,p.alpha,p.beta,p.eta,Math.max(1e-6,p.lambda),p.maxDose);",
+"  }",
+"  var clipped=0; for(var i=0;i<out.x.length;i++) if(out.x[i]>=p.maxDose-1e-6) clipped++;",
+"  postMessage({type:'done', w:W, h:H, write:out.x, delivered:out.delivered, target:b, clipped:clipped}, [out.x.buffer, out.delivered.buffer, b.buffer]);",
+"};"
+].join('\n');
+
+function onComputePC(){
+  if(!shapes.length){ alert('Draw something first.'); return; }
+  let gridN=parseInt(pcGrid.value)||256;
+  const edge=pcEdge.value;
+  const PW=gridN*(edge==='pad2'?2:1);
+  if(PW*PW > 1024*1024){
+    const old=gridN; gridN=(edge==='pad2'?512:1024);
+    pcStatus.textContent=`Raster ${old} with ${edge==='pad2'?'Pad ×2':'Wrap'} would need a ${PW}×${PW} FFT — auto-reduced to ${gridN}.`;
+  }
+  if(pcWorker){ pcWorker.terminate(); pcWorker=null; }
+  const blob=new Blob([PC_WORKER_SRC],{type:'application/javascript'});
+  pcWorker=new Worker(URL.createObjectURL(blob));
+  pcStatus.textContent='Running…';
+  pcWorker.onmessage=e=>{
+    const m=e.data;
+    if(m.type==='progress'){ pcStatus.textContent='Running… '+m.msg; return; }
+    lastPCResult={w:m.w, h:m.h, write:new Float32Array(m.write), delivered:new Float32Array(m.delivered),
+                  target:new Float32Array(m.target), clipped:m.clipped||0,
+                  view:{x1:origin.x,y1:origin.y,x2:origin.x+width*micronsPerPixel,y2:origin.y+height*micronsPerPixel}};
+    showCorrectedCurve=true;
+    const pct=(100*lastPCResult.clipped/lastPCResult.write.length).toFixed(2);
+    let peak=0; for(const v of lastPCResult.write) if(v>peak) peak=v;
+    pcStatus.innerHTML=`Done — ${m.w}×${m.h} raster, λ=${parseFloat(pcLambda.value)}, peak writing dose ${peak.toFixed(0)} µC/cm², ${pct}% of cells clipped at the ceiling. `
+      +`Switch <i>Map shows</i> to see the corrected fields; the red curve in the profile is the corrected delivered dose.`
+      + underResolvedWarning(m.w,m.h);
+    pcWrap.style.display='block';
+    drawRasterPreview(lastPCResult);
+    pcWorker.terminate(); pcWorker=null;
+    scheduleRender();
+  };
+  pcWorker.onerror=err=>{ pcStatus.textContent='Solver error: '+err.message; if(pcWorker){pcWorker.terminate(); pcWorker=null;} };
+  rebuildGroups();
+  const groups=GROUPS.filter(g=>g.key!=='__draft').map(g=>({dose:g.dose, members:g.members.map(s=>({type:s.type,cx:s.cx,cy:s.cy,rot:s.rot,hw:s.hw,hh:s.hh,r:s.r,pts:s.pts}))}));
+  pcWorker.postMessage({
+    groups, view:{x1:origin.x, y1:origin.y, x2:origin.x+width*micronsPerPixel, y2:origin.y+height*micronsPerPixel},
+    alpha:getAlpha(), beta:getBeta(), eta, gridN, edge,
+    lambda:Math.max(0,parseFloat(pcLambda.value)||0.05), maxDose:Math.max(1,parseFloat(pcMax.value)||1000)
+  });
+}
+document.getElementById('pcCompute').onclick=onComputePC;
+
+/* The solver samples the design at raster-cell centres, so anything narrower than
+   a cell simply is not there. Say so rather than silently ignoring the feature. */
+function underResolvedWarning(w,h){
+  const cellX=width*micronsPerPixel/w, cellY=height*micronsPerPixel/h;
+  let worst=null, worstN=0;
+  for(const s of shapes){
+    let dx,dy;
+    if(s.type==='rect'){ dx=2*s.hw; dy=2*s.hh; }
+    else if(s.type==='circle'){ dx=dy=2*s.r; }
+    else { const bb=bboxLocal(s); dx=bb.w; dy=bb.h; }
+    const n=Math.min(dx/cellX, dy/cellY);
+    if(n<2){ worstN++; if(!worst || n<worst.n) worst={n, s, dx, dy}; }
+  }
+  if(!worst) return '';
+  return `<br><b style="color:#b30">⚠ ${worstN} feature${worstN>1?'s are':' is'} thinner than two raster cells</b> `
+    + `(smallest is ${Math.min(worst.dx,worst.dy).toFixed(3)} µm vs a ${Math.max(cellX,cellY).toFixed(3)} µm cell) — `
+    + `${worstN>1?'they are':'it is'} under-resolved and barely influences the solution. Increase the raster size or zoom in before correcting.`;
+}
+
+function drawRasterPreview(res){
+  const {w,h,write}=res;
+  const img=pcCtx.createImageData(w,h);
+  let vmax=1; for(const v of write) if(v>vmax) vmax=v;
+  const cmap=getCmap(heatCmapSel);
+  for(let i=0;i<w*h;i++){
+    const rgb=cmap(clamp(write[i]/vmax,0,1)), k=4*i;
+    img.data[k]=rgb[0]; img.data[k+1]=rgb[1]; img.data[k+2]=rgb[2]; img.data[k+3]=255;
+  }
+  const off=document.createElement('canvas'); off.width=w; off.height=h;
+  off.getContext('2d').putImageData(img,0,0);
+  pcCtx.clearRect(0,0,pcCanvas.width,pcCanvas.height);
+  pcCtx.imageSmoothingEnabled=false;
+  pcCtx.drawImage(off,0,0,pcCanvas.width,pcCanvas.height);
+  drawPcLegend(vmax);
+}
+function drawPcLegend(vmax){
+  const ctx=pcLctx; ctx.clearRect(0,0,pcLegend.width,pcLegend.height);
+  const x=20,y=30,barW=24,barH=180,cmap=getCmap(heatCmapSel);
+  for(let i=0;i<barH;i++){ const rgb=cmap(1-i/barH); ctx.fillStyle=`rgb(${rgb[0]},${rgb[1]},${rgb[2]})`; ctx.fillRect(x,y+i,barW,1); }
+  ctx.strokeStyle='#555'; ctx.strokeRect(x,y,barW,barH);
+  ctx.font='12px system-ui'; ctx.fillStyle='#111';
+  for(const t of [0,0.25,0.5,0.75,1]){
+    const yy=y+(1-t)*barH;
+    ctx.strokeStyle='#777'; ctx.beginPath(); ctx.moveTo(x+barW,yy); ctx.lineTo(x+barW+6,yy); ctx.stroke();
+    ctx.fillStyle='#111'; ctx.fillText((t*vmax).toFixed(0)+' µC/cm²', x+barW+10, yy+4);
+  }
+  ctx.fillText('Writing dose', x-2, y-10);
+}
+
+function onApplyPC(){
+  if(!lastPCResult){ alert('Run Proximity Correction first.'); return; }
+  const pc=lastPCResult, v=pc.view;
+  const sx=(v.x2-v.x1)/pc.w, sy=(v.y2-v.y1)/pc.h;
+  pushUndo();
+  let touched=0, missed=0;
+  for(const g of GROUPS){
+    if(g.key==='__draft') continue;
+    let sum=0, n=0;
+    for(let j=0;j<pc.h;j++){
+      const y=v.y1+(j+0.5)*sy;
+      for(let i=0;i<pc.w;i++){
+        const x=v.x1+(i+0.5)*sx;
+        for(const s of g.members){ if(insideShape(s,x,y)){ sum+=pc.write[j*pc.w+i]; n++; break; } }
+      }
+    }
+    // the shape keeps its TARGET dose; only what the beam writes changes
+    if(n>0){ const d=sum/n; g.members.forEach(s=>s.writeDose=d); touched++; }
+    else missed++;
+  }
+  updateSelectionUI();
+  pcStatus.innerHTML=`Applied a single writing dose to ${touched} object(s) — the mean of the corrected raster inside each. `
+    + `Their <i>target</i> dose is unchanged, so the green design curve still shows what you asked for and the black delivered curve now shows what this single-dose-per-shape approximation actually achieves.`
+    + (missed? ` <b style="color:#b30">${missed} object(s) were too small to cover a single raster cell and were left uncorrected.</b>`:'')
+    + ` Press <b>Clear correction</b> to go back to writing the target dose.`;
+  lastPCResult=null; showCorrectedCurve=false; pcWrap.style.display='none';
+  if(heatSourceSel!=='designed') heatSourceSel='delivered_pre';
+  document.getElementById('heatSource').value=heatSourceSel;
+  updateClearBtn();
+  scheduleRender();
+}
+document.getElementById('pcApply').onclick=onApplyPC;
+
+function onClearApplied(){
+  if(!shapes.some(isCorrected)) return;
+  pushUndo();
+  shapes.forEach(s=>s.writeDose=null);
+  updateSelectionUI(); updateClearBtn();
+  pcStatus.innerHTML='Writing doses cleared — every shape is written at its target dose again.';
+  scheduleRender();
+}
+function updateClearBtn(){ document.getElementById('pcClear').disabled=!shapes.some(isCorrected); }
+document.getElementById('pcClear').onclick=onClearApplied;
+
+function onExportPC(){
+  if(!lastPCResult){ alert('Nothing to export — run Proximity Correction first.'); return; }
+  const pc=lastPCResult;
+  const payload={
+    generated:new Date().toISOString(),
+    psf:{alpha_nm:getAlpha(), beta_nm:getBeta(), eta, keV, substrate},
+    view:pc.view, raster:{w:pc.w, h:pc.h},
+    solver:{method:'wiener-fft', lambda:parseFloat(pcLambda.value), edge:pcEdge.value, maxDose:parseFloat(pcMax.value)},
+    shapes:shapes.map(s=>({id:s.id, type:s.type, cx:s.cx, cy:s.cy, rot_deg:s.rot*180/Math.PI, hw:s.hw, hh:s.hh, r:s.r, pts:s.pts, targetDose:s.dose, writeDose:effDose(s), corrected:isCorrected(s), fusedWith:s.groupId})),
+    write:Array.from(pc.write), delivered:Array.from(pc.delivered), target:Array.from(pc.target)
+  };
+  const blob=new Blob([JSON.stringify(payload)],{type:'application/json'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob); a.download='proximity_correction.json'; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+document.getElementById('pcExport').onclick=onExportPC;
+/* ============================================================
+   14. 3D dose histogram
+   Software renderer: one column per bin, back-to-front painter's
+   algorithm, back-face culling from the world-space normals.
+   ============================================================ */
+const panel3D=document.getElementById('panel3D');
+const c3d=document.getElementById('c3d'), ctx3=c3d.getContext('2d');
+const d3nEl=document.getElementById('d3n'), d3hEl=document.getElementById('d3h'), d3lockEl=document.getElementById('d3lock');
+const d3sourceEl=document.getElementById('d3source'), d3targetEl=document.getElementById('d3target');
+let cam3={az:-2.2, el:0.62, dist:3.4, tx:0, ty:0, tz:0.35};
+let data3=null, data3Key='';
+const TARGET_FILL='rgba(34,170,119,0.26)', TARGET_LINE='rgba(20,120,80,0.85)';
+
+/* the 3D view has its own field selector; 'map' follows the 2D map */
+function src3(){
+  const s=d3sourceEl.value;
+  if(s==='map') return heatSourceSel;
+  if((s==='write_after'||s==='delivered_after'||s==='correction') && !lastPCResult) return 'delivered_pre';
+  return s;
+}
+
+function ensure3DData(){
+  const N=parseInt(d3nEl.value)||48;
+  const src=src3(), wantTarget=d3targetEl.value!=='off';
+  const key=[N,geomVersion,src,wantTarget,origin.x,origin.y,micronsPerPixel,heatMax].join('|');
+  if(data3 && data3Key===key) return data3;
+  const v={x1:origin.x, y1:origin.y, x2:origin.x+width*micronsPerPixel, y2:origin.y+height*micronsPerPixel};
+  const vals=new Float32Array(N*N);
+  const tgt=wantTarget? new Float32Array(N*N) : null;
+  let vmax=0, tmax=0;
+  for(let j=0;j<N;j++){
+    const y=v.y1+(j+0.5)*(v.y2-v.y1)/N;
+    for(let i=0;i<N;i++){
+      const x=v.x1+(i+0.5)*(v.x2-v.x1)/N;
+      const val=fieldAt(x,y,src);
+      vals[j*N+i]=val; if(val>vmax) vmax=val;
+      if(tgt){ const t=targetAt(x,y,src); tgt[j*N+i]=t; if(t>tmax) tmax=t; }
+    }
+  }
+  data3={N, vals, tgt, src, vmax:Math.max(vmax,1e-6), tmax, view:v};
+  data3Key=key;
+  return data3;
+}
+
+function cam3Frame(){
+  const ce=Math.cos(cam3.el), se=Math.sin(cam3.el);
+  const ex=ce*Math.cos(cam3.az), ey=ce*Math.sin(cam3.az), ez=se;
+  const eye={x:cam3.tx+cam3.dist*ex, y:cam3.ty+cam3.dist*ey, z:cam3.tz+cam3.dist*ez};
+  const f={x:-ex, y:-ey, z:-ez};
+  let rx=f.y, ry=-f.x, rz=0;
+  const rl=Math.hypot(rx,ry)||1; rx/=rl; ry/=rl;
+  const r={x:rx, y:ry, z:0};
+  const u={x:r.y*f.z-r.z*f.y, y:r.z*f.x-r.x*f.z, z:r.x*f.y-r.y*f.x};
+  return {eye,f,r,u,F:c3d.height*1.15, cx:c3d.width/2, cy:c3d.height/2};
+}
+function project(p,K){
+  const dx=p.x-K.eye.x, dy=p.y-K.eye.y, dz=p.z-K.eye.z;
+  const z=dx*K.f.x+dy*K.f.y+dz*K.f.z;
+  if(z<=0.02) return null;
+  return {x:K.cx + K.F*(dx*K.r.x+dy*K.r.y+dz*K.r.z)/z, y:K.cy - K.F*(dx*K.u.x+dy*K.u.y+dz*K.u.z)/z, z};
+}
+function poly3(pts,K,fill,stroke,lw){
+  const q=[]; for(const p of pts){ const s=project(p,K); if(!s) return; q.push(s); }
+  ctx3.beginPath(); ctx3.moveTo(q[0].x,q[0].y);
+  for(let i=1;i<q.length;i++) ctx3.lineTo(q[i].x,q[i].y);
+  ctx3.closePath();
+  if(fill){ ctx3.fillStyle=fill; ctx3.fill(); }
+  if(stroke){ ctx3.strokeStyle=stroke; ctx3.lineWidth=lw||0.6; ctx3.stroke(); }
+}
+function shade(rgb,k){ return `rgb(${Math.round(rgb[0]*k)},${Math.round(rgb[1]*k)},${Math.round(rgb[2]*k)})`; }
+
+function render3D(){
+  const D=ensure3DData(), N=D.N, src=D.src;
+  const zTop=parseFloat(d3hEl.value)||0.9;
+  const tgtMode=d3targetEl.value;
+  const showTgt=tgtMode!=='off' && !!D.tgt;
+  // the overlay must fit on the same axis as the columns
+  const auto=Math.max(D.vmax, showTgt? D.tmax:0);
+  const vmax = d3lockEl.checked ? (fieldIsFactor(src)? 2.0 : heatMax) : auto;
+  const K=cam3Frame();
+  const cmap=getCmap(heatCmapSel);
+
+  ctx3.clearRect(0,0,c3d.width,c3d.height);
+  ctx3.fillStyle='#fff'; ctx3.fillRect(0,0,c3d.width,c3d.height);
+
+  // base plate outline
+  const corners=[{x:-1,y:-1,z:0},{x:1,y:-1,z:0},{x:1,y:1,z:0},{x:-1,y:1,z:0}];
+  poly3(corners,K,'#f7f7f7','#bbb');
+
+  const cell=2/N, gap=cell*0.06;
+  const cells=[];
+  for(let j=0;j<N;j++) for(let i=0;i<N;i++){
+    const v=D.vals[j*N+i], tv=D.tgt? D.tgt[j*N+i] : 0;
+    if(v<=1e-9 && !(showTgt && tv>1e-9)) continue;
+    const x0=-1+i*cell+gap, x1=-1+(i+1)*cell-gap;
+    const y0=-1+j*cell+gap, y1=-1+(j+1)*cell-gap;
+    const mx=(x0+x1)/2, my=(y0+y1)/2;
+    // vertical prisms on a plane: painter order by footprint distance is exact
+    const dd=(mx-K.eye.x)*K.f.x+(my-K.eye.y)*K.f.y+(0-K.eye.z)*K.f.z;
+    cells.push({x0,x1,y0,y1, h:clamp(v/vmax,0,1.35)*zTop, ht:clamp(tv/vmax,0,1.35)*zTop,
+                d:dd, t:clamp(v/vmax,0,1), hasT:tv>1e-9, hasV:v>1e-9});
+  }
+  cells.sort((a,b)=>b.d-a.d);   // far first
+
+  const drawBar=c=>{
+    if(!c.hasV) return;
+    const rgb=cmap(c.t);
+    const sides=[
+      {n:{x:0,y:-1,z:0}, p:[{x:c.x0,y:c.y0,z:0},{x:c.x1,y:c.y0,z:0},{x:c.x1,y:c.y0,z:c.h},{x:c.x0,y:c.y0,z:c.h}], k:0.72},
+      {n:{x:0,y:1,z:0},  p:[{x:c.x0,y:c.y1,z:0},{x:c.x1,y:c.y1,z:0},{x:c.x1,y:c.y1,z:c.h},{x:c.x0,y:c.y1,z:c.h}], k:0.72},
+      {n:{x:-1,y:0,z:0}, p:[{x:c.x0,y:c.y0,z:0},{x:c.x0,y:c.y1,z:0},{x:c.x0,y:c.y1,z:c.h},{x:c.x0,y:c.y0,z:c.h}], k:0.86},
+      {n:{x:1,y:0,z:0},  p:[{x:c.x1,y:c.y0,z:0},{x:c.x1,y:c.y1,z:0},{x:c.x1,y:c.y1,z:c.h},{x:c.x1,y:c.y0,z:c.h}], k:0.86}
+    ];
+    for(const s of sides){
+      const cxp=(c.x0+c.x1)/2 + s.n.x*(c.x1-c.x0)/2;
+      const cyp=(c.y0+c.y1)/2 + s.n.y*(c.y1-c.y0)/2;
+      if((K.eye.x-cxp)*s.n.x + (K.eye.y-cyp)*s.n.y <= 0) continue;   // back face
+      poly3(s.p,K,shade(rgb,s.k),null);
+    }
+    poly3([{x:c.x0,y:c.y0,z:c.h},{x:c.x1,y:c.y0,z:c.h},{x:c.x1,y:c.y1,z:c.h},{x:c.x0,y:c.y1,z:c.h}],K,shade(rgb,1),'rgba(0,0,0,0.12)');
+  };
+  const drawTgt=c=>{
+    if(!c.hasT) return;
+    const q=[{x:c.x0,y:c.y0,z:c.ht},{x:c.x1,y:c.y0,z:c.ht},{x:c.x1,y:c.y1,z:c.ht},{x:c.x0,y:c.y1,z:c.ht}];
+    poly3(q,K, (tgtMode==='lines')? null : TARGET_FILL, (tgtMode==='surface')? null : TARGET_LINE, 1.1);
+  };
+
+  for(const c of cells){
+    // within one footprint the lower plate is drawn first, so the higher one
+    // correctly covers it — that is what makes over/under-exposure readable
+    if(showTgt && c.ht<=c.h){ drawTgt(c); drawBar(c); }
+    else { drawBar(c); if(showTgt) drawTgt(c); }
+  }
+
+  draw3DAxes(K,vmax,zTop,D.view,src);
+  draw3DLegend(vmax,src,showTgt);
+}
+
+function draw3DAxes(K,vmax,zTop,view,src){
+  ctx3.font='11px system-ui'; ctx3.fillStyle='#333';
+  // vertical axis at the corner furthest from the camera
+  const cs=[{x:-1,y:-1},{x:1,y:-1},{x:1,y:1},{x:-1,y:1}];
+  let far=cs[0], fd=-Infinity;
+  for(const c of cs){ const d=Math.hypot(c.x-K.eye.x, c.y-K.eye.y); if(d>fd){ fd=d; far=c; } }
+  const a=project({x:far.x,y:far.y,z:0},K), b=project({x:far.x,y:far.y,z:zTop},K);
+  if(a&&b){
+    ctx3.strokeStyle='#888'; ctx3.lineWidth=1;
+    ctx3.beginPath(); ctx3.moveTo(a.x,a.y); ctx3.lineTo(b.x,b.y); ctx3.stroke();
+    for(let k=0;k<=4;k++){
+      const p=project({x:far.x,y:far.y,z:zTop*k/4},K); if(!p) continue;
+      ctx3.beginPath(); ctx3.moveTo(p.x,p.y); ctx3.lineTo(p.x-7,p.y); ctx3.stroke();
+      const txt=(vmax*k/4).toFixed(fieldIsFactor(src)?2:0);
+      ctx3.fillStyle='#333'; ctx3.textAlign='right'; ctx3.fillText(txt, p.x-10, p.y+3);
+    }
+    ctx3.textAlign='left';
+    ctx3.fillText(fieldLabel(src)+(fieldIsFactor(src)?'':' (µC/cm²)'), b.x-10, b.y-10);
+  }
+  // footprint extent labels
+  const lab=[[{x:-1,y:-1},{x:1,y:-1}, `x: ${view.x1.toFixed(1)} → ${view.x2.toFixed(1)} µm`],
+             [{x:-1,y:-1},{x:-1,y:1}, `y: ${view.y1.toFixed(1)} → ${view.y2.toFixed(1)} µm`]];
+  ctx3.strokeStyle='#999';
+  for(const [p0,p1,txt] of lab){
+    const s0=project({x:p0.x,y:p0.y,z:0},K), s1=project({x:p1.x,y:p1.y,z:0},K);
+    if(!s0||!s1) continue;
+    ctx3.beginPath(); ctx3.moveTo(s0.x,s0.y); ctx3.lineTo(s1.x,s1.y); ctx3.stroke();
+    ctx3.fillStyle='#555'; ctx3.textAlign='center';
+    ctx3.fillText(txt,(s0.x+s1.x)/2,(s0.y+s1.y)/2+14);
+  }
+  ctx3.textAlign='left';
+}
+function draw3DLegend(vmax,src,showTgt){
+  const x=16,y=16,barW=14,barH=150, cmap=getCmap(heatCmapSel);
+  for(let i=0;i<barH;i++){ const rgb=cmap(1-i/barH); ctx3.fillStyle=`rgb(${rgb[0]},${rgb[1]},${rgb[2]})`; ctx3.fillRect(x,y+i,barW,1); }
+  ctx3.strokeStyle='#555'; ctx3.lineWidth=1; ctx3.strokeRect(x,y,barW,barH);
+  ctx3.font='11px system-ui'; ctx3.fillStyle='#111'; ctx3.textAlign='left';
+  for(const t of [0,0.5,1]) ctx3.fillText((vmax*t).toFixed(fieldIsFactor(src)?2:0), x+barW+5, y+(1-t)*barH+4);
+  ctx3.fillText(fieldLabel(src), x, y-5);
+  if(showTgt){
+    const ly=y+barH+18;
+    ctx3.fillStyle=TARGET_FILL; ctx3.fillRect(x,ly-9,barW,11);
+    ctx3.strokeStyle=TARGET_LINE; ctx3.lineWidth=1.1; ctx3.strokeRect(x,ly-9,barW,11);
+    ctx3.fillStyle='#111'; ctx3.fillText('target (designed)', x+barW+5, ly);
+  }
+}
+
+/* ---- 3D mouse ---- */
+let d3drag=null;
+c3d.oncontextmenu=e=>e.preventDefault();
+c3d.addEventListener('mousedown', e=>{
+  d3drag={x:e.clientX, y:e.clientY, pan:(e.button!==0||e.shiftKey), cam:{...cam3}};
+  c3d.style.cursor= d3drag.pan? 'move':'grabbing';
+  e.preventDefault();
+});
+window.addEventListener('mousemove', e=>{
+  if(!d3drag) return;
+  const dx=e.clientX-d3drag.x, dy=e.clientY-d3drag.y;
+  if(d3drag.pan){
+    const K=cam3Frame(), k=cam3.dist*0.0016;
+    cam3.tx=d3drag.cam.tx - (dx*K.r.x - dy*K.u.x)*k;
+    cam3.ty=d3drag.cam.ty - (dx*K.r.y - dy*K.u.y)*k;
+    cam3.tz=d3drag.cam.tz - (-dy*K.u.z)*k;
+  } else {
+    cam3.az=d3drag.cam.az - dx*0.008;
+    cam3.el=clamp(d3drag.cam.el + dy*0.006, 0.04, 1.52);
+  }
+  render3D();
+});
+window.addEventListener('mouseup', ()=>{ if(d3drag){ d3drag=null; c3d.style.cursor='grab'; } });
+c3d.addEventListener('wheel', e=>{
+  e.preventDefault();
+  cam3.dist=clamp(cam3.dist*(1+e.deltaY*0.0012), 1.2, 14);
+  render3D();
+},{passive:false});
+d3nEl.oninput=()=>render3D();
+d3hEl.oninput=()=>render3D();
+d3lockEl.onchange=()=>render3D();
+d3sourceEl.onchange=()=>{
+  const s=d3sourceEl.value;
+  if((s==='write_after'||s==='delivered_after'||s==='correction') && !lastPCResult)
+    alert('Run Proximity Correction first — showing the delivered dose until then.');
+  render3D();
+};
+d3targetEl.onchange=()=>render3D();
+document.getElementById('d3reset').onclick=()=>{ cam3={az:-2.2, el:0.62, dist:3.4, tx:0, ty:0, tz:0.35}; render3D(); };
+document.getElementById('btn3D').onclick=()=>{
+  const on=panel3D.style.display==='none';
+  panel3D.style.display=on?'block':'none';
+  document.getElementById('btn3D').classList.toggle('active',on);
+  if(on){ render3D(); panel3D.scrollIntoView({behavior:'smooth', block:'nearest'}); }
+};
+
+/* ============================================================
+   15. Start-up
+   ============================================================ */
+/* A field several backscatter ranges wide, so the proximity effect is actually
+   visible: a large pad (fills itself in), a dense grating (neighbours help each
+   other) and one isolated line (gets nothing from anybody). */
+function demoPattern(){
+  shapes=[];
+  shapes.push(makeRect(50, 60, 25, 25, 100));                 // large pad
+  for(let i=0;i<4;i++) shapes.push(makeRect(128+i*9, 60, 1.5, 20, 100));   // dense grating
+  shapes.push(makeRect(205, 60, 1.5, 20, 100));               // isolated line
+  shapes.push(makeCircle(165, 105, 8, 100));                  // isolated pad
+  lineA={x:10,y:60}; lineB={x:225,y:60};
+}
+demoPattern();
+updatePSFOut();
+setTool('select');
+rebuildGroups();
+updateSelectionUI();
+updateUndoButtons();
+fitView();
+</script>
+</body>
+</html>

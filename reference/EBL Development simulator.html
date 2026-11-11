@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>EBL 1D • Exposure → Dose → Development (balanced, verified)</title>
+<style>
+  :root{
+    --bg:#ffffff; --panel:#f6f7fb; --ink:#0b0f14; --muted:#4b5563; --card:#ffffff;
+    --accent:#2563eb; --grid:#d1d5db;
+    --sidebarW:370px;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial;background:var(--bg);color:var(--ink)}
+  .app{
+    display:grid;
+    grid-template-columns: var(--sidebarW) 1fr;
+    height:100vh;
+    overflow:hidden;
+  }
+  aside{background:var(--panel);border-right:1px solid var(--grid);padding:12px 12px 80px;overflow:auto}
+  h1{font-size:19px;margin:0 0 6px;line-height:1.25}
+  p.sub{color:var(--muted);font-size:13px;margin:4px 0 12px;line-height:1.45}
+  details{background:var(--card);border:1px solid var(--grid);border-radius:10px;padding:8px 10px;margin:8px 0}
+  details>summary{cursor:pointer;color:#111827;font-weight:700;font-size:15px;padding:2px 0}
+  .ctrl{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;font-size:14px;margin:10px 0}
+  .ctrl input[type=range]{grid-column:1/3}
+  .ctrl input[type=number]{width:120px;background:#fff;border:1px solid var(--grid);color:var(--ink);padding:6px 7px;border-radius:6px;font-size:14px}
+  .ctrl output{font-variant-numeric:tabular-nums;font-weight:600}
+  input[type=range]{width:100%;height:22px}
+  .row{display:flex;gap:8px;align-items:center}
+  .hint{color:var(--muted);font-size:12.5px;margin-top:6px;line-height:1.5}
+  main{
+    position:relative; padding:12px; background:#ffffff;
+    display:grid; place-items:center; min-width:0; min-height:0; overflow:hidden;
+  }
+  /* A strict 16:9 board bounded by BOTH the space left of the sidebar and the window
+     height, so the bottom row of plots can never be pushed off the screen. */
+  .board{
+    width: min(100%, calc((100vh - 24px) * 16 / 9));
+    aspect-ratio: 16 / 9;
+    min-width:0; min-height:0;
+  }
+  /* Grid of four fixed-size tiles that fill the 16:9 board */
+  .grid{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    grid-template-rows:1fr 1fr;
+    gap:10px;
+    height:100%;
+    width:100%;
+  }
+  .tile{background:var(--card);border:1px solid var(--grid);border-radius:12px;padding:8px;display:flex;flex-direction:column;overflow:hidden}
+  .tile h3{font-size:16px;font-weight:700;margin:0 0 6px;color:#111827}
+  .stage{position:relative;flex:1;display:flex;align-items:center;justify-content:center}
+  /* Canvases fill each tile and keep their internal pixels synced to CSS size */
+  canvas{width:100%;height:100%;display:block;background:#ffffff;border-radius:8px}
+  .legend{position:absolute;top:5px;right:8px;font-size:12.5px;color:#374151;background:rgba(255,255,255,0.85);border:1px solid var(--grid);padding:3px 8px;border-radius:999px}
+  .row .btn{border:1px solid var(--grid);background:#ffffff;color:#111827;padding:8px 14px;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600}
+  .row .btn:hover{border-color:#9ca3af}
+  .kpi{display:flex;gap:8px;font-size:13.5px;color:#111827;margin:8px 0;flex-wrap:wrap}
+  .kpi span{background:#fff;border:1px solid var(--grid);padding:5px 9px;border-radius:8px}
+  .small{font-size:12.5px;color:var(--muted)}
+  /* tooltips */
+  .tip{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;
+    border-radius:50%;background:var(--accent);color:#fff;font-size:11px;font-weight:700;
+    cursor:help;flex:0 0 auto;margin-left:5px;vertical-align:middle;user-select:none}
+  .tipbox{position:fixed;z-index:200;max-width:330px;display:none;
+    background:#fff;border:1px solid var(--grid);border-radius:10px;
+    box-shadow:0 8px 26px rgba(0,0,0,.16);padding:10px 13px;
+    font-size:13px;line-height:1.55;color:var(--ink)}
+  .tipbox b{color:#111827}
+</style>
+</head>
+<body>
+  <div class="app">
+    <aside>
+      <h1>EBL 1D: exposure → dose → development</h1>
+      <p class="sub">Pattern (stripes) ⊗ double‑Gaussian PSF → dose(x) → contrast curve → thickness(x)</p>
+
+      <!-- 1) NEW: General panel at the very top, collapsible -->
+      <details open>
+        <summary>General</summary>
+
+        <div class="ctrl"><label>Field of view (µm) <span class="tip" data-tip="fov">?</span></label><output id="fovout"></output></div>
+        <input id="fov" type="range" min="1" max="60" step="1" value="1">
+
+        <div class="ctrl"><label>Resolution N (px) <span class="tip" data-tip="N">?</span></label><output id="Nout"></output></div>
+        <input id="N" type="range" min="256" max="1024" step="256" value="1024">
+
+        <!-- 2) Default accel voltage set to 100 keV -->
+        <div class="ctrl"><label>Acceleration voltage (keV) <span class="tip" data-tip="V">?</span></label>
+          <input id="V" type="number" min="5" step="1" value="30"/>
+        </div>
+      </details>
+
+      <details open>
+        <summary>Pattern</summary>
+        <div class="ctrl"><label>Stripe width L (nm) <span class="tip" data-tip="L">?</span></label><output id="Lout"></output></div>
+        <input id="L" type="range" min="10" max="2000" step="5" value="10">
+
+        <div class="ctrl"><label>Pitch p (nm) <span class="tip" data-tip="p">?</span></label><output id="pout"></output></div>
+        <input id="p" type="range" min="50" max="5000" step="10" value="50">
+
+        <div class="ctrl"><label>Number of stripes <span class="tip" data-tip="nstripes">?</span></label><output id="nout"></output></div>
+        <input id="nstripes" type="range" min="1" max="15" step="1" value="1">
+
+        <div class="ctrl"><label>Nominal area dose D<sub>exp</sub> (µC/cm²) <span class="tip" data-tip="Dexp">?</span></label><input id="Dexp" type="number" min="0" step="1" value="200"/></div>
+        <div class="hint">Pattern = 1 in bars, 0 in spaces.</div>
+      </details>
+
+      <!-- 4) SWITCHED ORDER: Resist & Development comes before PSF now -->
+      <details open>
+        <summary>Resist & Development (positive tone)</summary>
+        <div class="ctrl"><label>Resist thickness T<sub>0</sub> (nm) <span class="tip" data-tip="T0">?</span></label><input id="T0" type="number" min="5" step="1" value="200"/></div>
+        <div class="ctrl"><label>Contrast γ <span class="tip" data-tip="gamma">?</span></label><input id="gamma" type="number" min="0.2" step="0.1" value="5"/></div>
+        <div class="ctrl"><label>Critical dose D<sub>c</sub>@30 keV (µC/cm²) <span class="tip" data-tip="Dc30">?</span></label><input id="Dc30" type="number" min="1" step="1" value="100"/></div>
+        <!-- Acceleration voltage moved to General -->
+        <div class="ctrl"><label>Smoothing (0=linear,1=smooth) <span class="tip" data-tip="smooth">?</span></label><input id="smooth" type="range" min="0" max="4" step="0.05" value="0"/></div>
+        <div class="hint">γ = 1 / log<sub>10</sub>(D<sub>c</sub>/D<sub>top</sub>) ⇒ D<sub>top</sub>=D<sub>c</sub>/10<sup>1/γ</sup>. D<sub>c</sub> is thickness=0. Red dashed curve shows V‑scaled D<sub>c</sub>′.</div>
+      </details>
+
+      <!-- 4) RENAMED: PSF (advanced), and order switched -->
+      <details open>
+        <summary>PSF (advanced)</summary>
+        <div class="ctrl"><label>α (nm) — forward <span class="tip" data-tip="alpha">?</span></label><output id="aout"></output></div>
+        <input id="alpha" type="range" min="2" max="200" step="1" value="10">
+
+        <div class="ctrl"><label>β (µm) — backscatter <span class="tip" data-tip="beta">?</span></label><output id="bout"></output></div>
+        <input id="beta" type="range" min="0.05" max="30" step="0.01" value="1.0">
+
+        <div class="ctrl"><label>η — backscatter weight <span class="tip" data-tip="eta">?</span></label><output id="etaout"></output></div>
+        <input id="eta" type="range" min="0" max="1" step="0.01" value="0.3">
+
+        <!-- 3) Lock α,β,η to Vacc ON by default -->
+        <div class="ctrl"><label>Lock α,β,η to V<sub>acc</sub> (Si) <span class="tip" data-tip="lock">?</span></label>
+          <input id="lockV" type="checkbox" checked>
+        </div>
+      </details>
+
+      <div class="row" style="margin-top:8px">
+        <button class="btn" id="resetBtn">Reset</button>
+        <button class="btn" id="exportBtn">Export PNGs</button>
+      </div>
+
+      <div class="kpi" id="kpis"></div>
+      <div class="tipbox" id="tipbox"></div>
+      <div class="small">Tip: Collapse panels to save space.</div>
+    </aside>
+
+    <main>
+      <div class="board">
+      <div class="grid">
+        <div class="tile">
+          <h3>Pattern & PSF (centerline)</h3>
+          <div class="stage"><canvas id="cPattern"></canvas><div class="legend">Pattern & LSF (arb.)</div></div>
+        </div>
+        <div class="tile">
+          <h3>Dose profile D(x) (µC/cm²)</h3>
+          <div class="stage"><canvas id="cDose"></canvas><div class="legend">pattern ⊗ LSF</div></div>
+        </div>
+        <div class="tile">
+          <h3>Contrast curve (log‑lin)</h3>
+          <div class="stage"><canvas id="cContrast"></canvas><div class="legend">T vs log₁₀(D)</div></div>
+        </div>
+        <div class="tile">
+          <h3>Remaining thickness T(x) (nm)</h3>
+          <div class="stage"><canvas id="cThick"></canvas><div class="legend">After development</div></div>
+        </div>
+      </div>
+      </div>
+    </main>
+  </div>
+
+<script>
+// ---- DOM ----
+const els = {
+  L:   document.getElementById('L'),       p:    document.getElementById('p'),       nstripes: document.getElementById('nstripes'),
+  Dexp:document.getElementById('Dexp'),
+  alpha:document.getElementById('alpha'),  beta: document.getElementById('beta'),   eta:      document.getElementById('eta'),
+  fov: document.getElementById('fov'),     N:    document.getElementById('N'),
+  T0:  document.getElementById('T0'),      gamma:document.getElementById('gamma'), Dc30:     document.getElementById('Dc30'), V: document.getElementById('V'),
+  Lout:document.getElementById('Lout'),    pout: document.getElementById('pout'),   nout:     document.getElementById('nout'),
+  aout:document.getElementById('aout'),    bout: document.getElementById('bout'),   etaout:   document.getElementById('etaout'),
+  fovout:document.getElementById('fovout'),Nout: document.getElementById('Nout'),
+  cPattern:document.getElementById('cPattern'), cDose:document.getElementById('cDose'), cContrast:document.getElementById('cContrast'), cThick:document.getElementById('cThick'),
+  resetBtn:document.getElementById('resetBtn'), exportBtn: document.getElementById('exportBtn'), kpis: document.getElementById('kpis'),
+  lockV: document.getElementById('lockV'), smooth: document.getElementById('smooth')
+};
+
+// ---- Helpers (compat-friendly) ----
+function arrMax(a){ let m=-Infinity; for(let i=0;i<a.length;i++){ const v=a[i]; if(v>m) m=v; } return m; }
+function arrMin(a){ let m= Infinity; for(let i=0;i<a.length;i++){ const v=a[i]; if(v<m) m=v; } return m; }
+function fmt(v,unit=''){return v.toLocaleString(undefined,{maximumFractionDigits:2}) + (unit?(' '+unit):'')}
+function syncLabels(aEff=null,bEff=null,etaEff=null){
+  els.Lout.textContent = fmt(+els.L.value,'nm');
+  els.pout.textContent = fmt(+els.p.value,'nm');
+  els.nout.textContent = els.nstripes.value;
+  els.aout.textContent = fmt(aEff ?? +els.alpha.value,'nm');
+  els.bout.textContent = fmt(bEff ?? +els.beta.value,'µm');
+  els.etaout.textContent = (etaEff ?? +els.eta.value).toFixed(2);
+  els.fovout.textContent = fmt(+els.fov.value,'µm');
+  els.Nout.textContent = els.N.value+' px';
+}
+function linspace(n, x0, x1){ const dx=(x1-x0)/(n-1); const a=new Float64Array(n); for(let i=0;i<n;i++) a[i]=x0+i*dx; return a; }
+function zeros(n){ return new Float64Array(n); }
+function interp1(x, y, xi){
+  const yi=new Float64Array(xi.length);
+  let j=0;
+  for(let i=0;i<xi.length;i++){
+    const xv=xi[i];
+    while(j<x.length-2 && x[j+1] < xv) j++;
+    const x0=x[j], x1=x[j+1], y0=y[j], y1=y[j+1];
+    const t=(xv-x0)/(x1-x0);
+    yi[i]= y0 + t*(y1-y0);
+  }
+  return yi;
+}
+
+// ---- PSF / LSF ----
+let baseAlpha30 = +els.alpha.value || 10;
+let baseBeta30  = +els.beta.value  || 1.0;
+
+function lsfDouble(x, a_nm, b_um, eta){
+  const a=a_nm; const b=b_um*1000;
+  const g1 = Math.exp(-(x*x)/(a*a)) / (Math.sqrt(Math.PI)*a);
+  const g2 = Math.exp(-(x*x)/(b*b)) / (Math.sqrt(Math.PI)*b);
+  const w1 = 1/(1+eta); const w2 = eta/(1+eta); return w1*g1 + w2*g2;
+}
+function makeKernel(dx_nm, a_nm, b_um, eta){
+  const b_nm = b_um*1000;
+  const half = Math.max(5*a_nm, 5*b_nm);
+  const m = Math.max(51, Math.ceil(half/dx_nm)*2+1);
+  const x0 = -((m-1)/2)*dx_nm;
+  const k = new Float64Array(m);
+  let sum=0;
+  for(let i=0;i<m;i++){ const x = x0 + i*dx_nm; const v = lsfDouble(x, a_nm, b_um, eta); k[i]=v; sum+=v; }
+  for(let i=0;i<m;i++) k[i] /= sum;
+  return {k, x0, dx:dx_nm};
+}
+function convolve1D(sig, kernel){
+  const K=kernel.k, m=K.length, h=(m-1)>>1, n=sig.length; const out=new Float64Array(n);
+  for(let i=0;i<n;i++){
+    let acc=0; for(let j=0;j<m;j++){
+      const idx=i+j-h; if(idx<0||idx>=n) continue; acc += sig[idx]*K[j];
+    } out[i]=acc;
+  }
+  return out;
+}
+
+// ---- FFT utilities (radix-2, tabulated) ----
+// The bit-reversal map and the twiddle factors depend only on the transform length, so
+// they are built once per length and reused. Tabulating the twiddles also avoids the
+// incremental rotation the previous version used, which drifts over a 2^20-point
+// transform.
+function nextPow2(n){ let p=1; while(p<n) p<<=1; return p; }
+const _fftTables = new Map();
+function fftTables(n){
+  let t = _fftTables.get(n);
+  if (t) return t;
+  const rev = new Uint32Array(n);
+  let j = 0;
+  for (let i=0;i<n;i++){ rev[i]=j; let bit=n>>1; while(j & bit){ j^=bit; bit>>=1; } j^=bit; }
+  const cos=[], sin=[];
+  for (let len=2; len<=n; len<<=1){
+    const half=len>>1, c=new Float64Array(half), s=new Float64Array(half);
+    for (let k=0;k<half;k++){ const a=-2*Math.PI*k/len; c[k]=Math.cos(a); s[k]=Math.sin(a); }
+    cos.push(c); sin.push(s);
+  }
+  t = {rev, cos, sin};
+  if (_fftTables.size > 2) _fftTables.clear();   // two lengths is plenty; they are large
+  _fftTables.set(n, t);
+  return t;
+}
+function fft(re, im){
+  const n=re.length, T=fftTables(n), rev=T.rev;
+  for(let i=0;i<n;i++){ const j=rev[i]; if(j>i){ let t=re[i]; re[i]=re[j]; re[j]=t; t=im[i]; im[i]=im[j]; im[j]=t; } }
+  let stage=0;
+  for(let len=2; len<=n; len<<=1, stage++){
+    const half=len>>1, C=T.cos[stage], S=T.sin[stage];
+    for(let i=0;i<n;i+=len){
+      for(let k=0;k<half;k++){
+        const wr=C[k], wi=S[k], a=i+k, b=a+half;
+        const tr=wr*re[b]-wi*im[b], ti=wr*im[b]+wi*re[b];
+        re[b]=re[a]-tr; im[b]=im[a]-ti; re[a]+=tr; im[a]+=ti;
+      }
+    }
+  }
+}
+function ifft(re, im){
+  const n=re.length;
+  for(let i=0;i<n;i++) im[i] = -im[i];
+  fft(re, im);
+  const inv = 1/n;
+  for(let i=0;i<n;i++){ re[i]*=inv; im[i] = -im[i]*inv; }
+}
+
+// One kernel for the whole point-spread function. The double Gaussian is a sum, so
+// convolving with w1*G(alpha) + w2*G(beta) in a single pass is identical to convolving
+// twice and adding - and costs one transform instead of a transform plus an O(N*M) loop.
+function makePsfKernel(dx, a_nm, b_nm, w1, w2){
+  const half = Math.max(4*b_nm, 4*a_nm, 8*dx);   // exp(-16) at the truncation point
+  const m = Math.max(31, Math.ceil(half/dx)*2 + 1);
+  const x0 = -((m-1)/2)*dx;
+  const k = new Float64Array(m);
+  const ia = 1/(a_nm*a_nm), ib = 1/(b_nm*b_nm);
+  const na = w1/(Math.sqrt(Math.PI)*a_nm), nb = w2/(Math.sqrt(Math.PI)*b_nm);
+  let sum=0;
+  for(let i=0;i<m;i++){
+    const x = x0 + i*dx, x2 = x*x;
+    const v = na*Math.exp(-x2*ia) + nb*Math.exp(-x2*ib);
+    k[i]=v; sum+=v;
+  }
+  for(let i=0;i<m;i++) k[i] /= sum;               // unit area on this grid
+  return k;
+}
+
+// The kernel spectrum only changes when the PSF or the grid changes, so it survives a
+// drag of anything else.
+let _kerSpec = { key:null, reH:null, imH:null };
+function kernelSpectrum(ker, L, key){
+  if (_kerSpec.key === key && _kerSpec.reH && _kerSpec.reH.length === L) return _kerSpec;
+  const reH=new Float64Array(L), imH=new Float64Array(L);
+  reH.set(ker,0);
+  fft(reH,imH);
+  _kerSpec = { key, reH, imH };
+  return _kerSpec;
+}
+function psfConvolve(sig, ker, kerKey){
+  const N=sig.length, M=ker.length, L=nextPow2(N+M-1);
+  const reX=new Float64Array(L), imX=new Float64Array(L);
+  reX.set(sig,0);
+  fft(reX,imX);
+  const H = kernelSpectrum(ker, L, kerKey+'|'+L);
+  const reH=H.reH, imH=H.imH;
+  for(let i=0;i<L;i++){
+    const a=reX[i], b=imX[i], c=reH[i], d=imH[i];
+    reX[i]=a*c-b*d; imX[i]=a*d+b*c;
+  }
+  ifft(reX,imX);
+  const h=(M-1)>>1, out=new Float64Array(N);
+  for(let i=0;i<N;i++){ const idx=i+h; out[i] = idx<L ? reX[idx] : 0; }
+  return out;
+}
+// Single-Gaussian kernel builder (normalized so sum*dx=1)
+function makeGaussianKernel1D(dx_nm, sigma_nm){
+  const half = Math.max(5*sigma_nm, 50*dx_nm);
+  const m = Math.max(51, Math.ceil(half/dx_nm)*2+1);
+  const x0 = -((m-1)/2)*dx_nm;
+  const k = new Float64Array(m);
+  let sum=0;
+  for(let i=0;i<m;i++){ const x = x0 + i*dx_nm; const v = Math.exp(-(x*x)/(sigma_nm*sigma_nm)) / (Math.sqrt(Math.PI)*sigma_nm); k[i]=v; sum+=v; }
+  for(let i=0;i<m;i++) k[i] /= sum;
+  return {k, x0, dx:dx_nm};
+}
+function makePattern(xs_nm, L_nm, p_nm, n_stripes){
+  const out = zeros(xs_nm.length);
+  const centers=[]; const start = -((n_stripes-1)/2)*p_nm;
+  for(let i=0;i<n_stripes;i++) centers.push(start + i*p_nm);
+  const half=L_nm/2;
+  for(let i=0;i<xs_nm.length;i++){
+    const x=xs_nm[i];
+    for(let c_i=0;c_i<centers.length;c_i++){ const c=centers[c_i]; if (x>=c-half && x<=c+half){ out[i]=1; break; } }
+  }
+  return out;
+}
+function effectivePsfParams(){
+  const V = +els.V.value;
+  if (els.lockV.checked){
+    const aEff = 8 * (100 / Math.max(5, V)); // nm
+    const bEff = 30 * (Math.max(5, V) / 100); // µm
+    const etaEff = 0.70;
+    return {aEff, bEff, etaEff};
+  } else {
+    return {aEff:+els.alpha.value, bEff:+els.beta.value, etaEff:+els.eta.value};
+  }
+}
+
+// ---- Contrast (positive tone) with smoothing ----
+function clamp(x,a,b){ return Math.max(a, Math.min(b, x)); }
+function smoothstep01(t){ t=clamp(t,0,1); return t*t*(3-2*t); }
+function T_of_D_positive(D, T0, Dc, gamma, smoothMix){
+  const Dtop = Dc / Math.pow(10, 1/Math.max(gamma, 1e-6));
+  if (D <= Dtop) return T0;
+  if (D >= Dc) return 0;
+  const logD = Math.log10(D), logTop=Math.log10(Dtop), logDc=Math.log10(Dc);
+  const u = (logD - logTop) / (logDc - logTop); // 0..1
+  const frac_linear = 1 - u;
+  const frac_smooth = 1 - smoothstep01(u);
+  const frac = (1-smoothMix)*frac_linear + smoothMix*frac_smooth;
+  return T0 * clamp(frac, 0, 1);
+}
+
+// ---- Cache heavy conv ----
+let cache = { key:null, xsI:null, pattI:null, doseI:null, fov_um:null };
+
+function computeInternal(){
+  const fov_um = +els.fov.value, fov_nm = fov_um*1000;
+  const {aEff, bEff, etaEff} = effectivePsfParams();
+  const L_nm = +els.L.value, p_nm = +els.p.value, n_stripes = +els.nstripes.value;
+  const b_nm = bEff*1000;
+
+  /* Grid step. It has to resolve the forward-scatter width and the edges of the stripes,
+     and nothing finer is of any use: the old rule of alpha/24 oversampled the Gaussian
+     about threefold. Domain is the field of view plus +/-4 beta, where the truncated
+     tail is exp(-16) of the peak. */
+  let dx = Math.max(0.1, Math.min(aEff/8, L_nm/12));
+  const L_sim_nm = fov_nm + 8*b_nm;
+  let NI_sim = Math.max(1024, Math.ceil(L_sim_nm/dx));
+  const NI_CAP = 1<<20;                       // keeps the worst slider corner bounded
+  if (NI_sim > NI_CAP){ NI_sim = NI_CAP; dx = L_sim_nm/NI_sim; }
+
+  /* Everything above fixes the result, so a repeat call with the same inputs - which is
+     what dragging a development slider produces - returns the previous one untouched. */
+  // Dexp is deliberately absent: it only scales the result, so it must not invalidate it.
+  const key = ['SIM', aEff,bEff,etaEff, L_nm,p_nm,n_stripes, fov_um, dx, NI_sim].join('|');
+  if (cache && cache.key === key) return cache;
+
+  const xs_sim = linspace(NI_sim, -L_sim_nm/2, L_sim_nm/2);
+  const patt_sim = makePattern(xs_sim, L_nm, p_nm, n_stripes);
+
+  const w1 = 1/(1+etaEff), w2 = etaEff/(1+etaEff);
+  const ker = makePsfKernel(dx, aEff, b_nm, w1, w2);
+  const kerKey = [aEff, b_nm, w1, w2, dx].join(',');
+  const conv = psfConvolve(patt_sim, ker, kerKey);
+
+  // Crop the centre field of view
+  const NI_crop = Math.max(2, Math.floor(fov_nm/dx)) + 1;
+  const i0 = Math.max(0, Math.floor((L_sim_nm/2 - fov_nm/2) / dx));
+  const i1 = Math.min(NI_sim-1, i0 + NI_crop - 1);
+
+  cache = {
+    key,
+    xsI:   xs_sim.slice(i0, i1+1),
+    pattI: patt_sim.slice(i0, i1+1),
+    doseI: conv.slice(i0, i1+1),        // normalised; the dose scales it in evalAll
+    fov_um
+  };
+  return cache;
+}
+
+function evalAll(){
+  const {aEff, bEff, etaEff} = effectivePsfParams();
+  syncLabels(aEff,bEff,etaEff);
+
+  const N = +els.N.value;
+  const data = computeInternal();
+  const xsI = data.xsI, doseI=data.doseI, pattI=data.pattI, fov_um=data.fov_um;
+
+  const xs_nm_out = linspace(N, -fov_um*1000/2, fov_um*1000/2);
+  const Dexp = +els.Dexp.value;
+  const dose = interp1(xsI, doseI, xs_nm_out);
+  for(let i=0;i<dose.length;i++) dose[i] *= Dexp;
+  const pattern = interp1(xsI, pattI, xs_nm_out);
+  for(let i=0;i<pattern.length;i++) pattern[i] = pattern[i]>0.5 ? 1:0;
+
+  const T0 = +els.T0.value, gamma = +els.gamma.value, Dc30 = +els.Dc30.value, V = +els.V.value;
+  const DcPrime = Dc30 * (V/30);
+  const smoothMix = +els.smooth.value;
+  const thick = new Float64Array(N);
+  for(let i=0;i<N;i++){ thick[i]=T_of_D_positive(dose[i], T0, DcPrime, gamma, smoothMix); }
+
+  let Dmax=0, sumT=0, cleared=0; for(let i=0;i<N;i++){ if(dose[i]>Dmax) Dmax=dose[i]; sumT+=thick[i]; if(thick[i]<0.5*T0) cleared++; }
+  els.kpis.innerHTML = `<span>α=${fmt(aEff,'nm')}</span><span>β=${fmt(bEff,'µm')}</span><span>η=${etaEff.toFixed(2)}</span>
+    <span>max D(x): <strong>${fmt(Dmax,'µC/cm²')}</strong></span>
+    <span>mean remaining: <strong>${fmt(sumT/N,'nm')}</strong></span>
+    <span>cleared area (~&lt;50% T0): <strong>${(100*cleared/N).toFixed(1)}%</strong></span>`;
+
+  return {xs_nm_out, pattern, dose, thick, Dmax, T0, Dc30, V, gamma, DcPrime, smoothMix, aEff, bEff, etaEff};
+}
+
+// ---- Drawing ----
+function prepCanvas(cv){
+  /* The backing store is sized in device pixels, but everything is drawn in CSS pixels:
+     without the transform a 12 px font came out at 6 px on a 2x display, which is why the
+     labels were unreadable on a laptop screen. */
+  const dpr=window.devicePixelRatio||1;
+  const r=cv.getBoundingClientRect();
+  const W=Math.max(2,r.width), H=Math.max(2,r.height);
+  cv.width=Math.max(2,Math.round(W*dpr));
+  cv.height=Math.max(2,Math.round(H*dpr));
+  const g=cv.getContext('2d');
+  g.setTransform(dpr,0,0,dpr,0,0);
+  g.clearRect(0,0,W,H);
+  return {g,dpr,W,H};
+}
+function drawAxesWithTicks(g,W,H,xlabel,ylabel,opts){
+  const xmin=opts.xmin, xmax=opts.xmax, ymin=opts.ymin, ymax=opts.ymax, logX=!!opts.logX, logTicksX=opts.logTicksX||null, yDecimals=(opts.yDecimals!=null?opts.yDecimals:0);
+  const FS = 14;                       // axis type, in CSS pixels
+  // bottom gutter holds the tick labels and the axis title on separate lines;
+  // the top gutter is where the legend pill sits
+  const x0=58, y0=H-46, w=W-58-18, h=H-46-34;
+  g.strokeStyle='#111827'; g.lineWidth=1.2;
+  g.beginPath(); g.moveTo(x0,y0); g.lineTo(x0+w,y0); g.moveTo(x0, y0-h); g.lineTo(x0,y0); g.stroke();
+  g.fillStyle='#111827'; g.font=FS+'px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+  g.textAlign='center'; g.textBaseline='top';
+  const nx=6, ny=5;
+  if (!logX){
+    for(let i=0;i<=nx;i++){ const tx=i/nx; const x=x0+tx*w; const val=xmin+tx*(xmax-xmin);
+      g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y0+5); g.stroke();
+      g.fillText(val.toFixed(2), x, y0+8);
+    }
+  } else if (logTicksX && logTicksX.length){
+    let posMin=Infinity, posMax=-Infinity; for(const t of logTicksX){ if(t.pos<posMin) posMin=t.pos; if(t.pos>posMax) posMax=t.pos; }
+    const span = (posMax-posMin)||1;
+    for(const t of logTicksX){ const tx=(t.pos - posMin) / span; const x=x0+tx*w;
+      g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y0+5); g.stroke(); g.fillText(t.label, x, y0+7);
+    }
+  }
+  g.textAlign='right'; g.textBaseline='middle';
+  for(let j=0;j<=ny;j++){ const ty=j/ny; const y=y0-ty*h; const val=ymin+ty*(ymax-ymin);
+    g.beginPath(); g.moveTo(x0, y); g.lineTo(x0-5, y); g.stroke();
+    g.fillText(val.toFixed(yDecimals), x0-7, y);
+  }
+  g.textAlign='center'; g.textBaseline='alphabetic';
+  g.font='600 '+FS+'px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+  g.fillText(xlabel, x0+w/2, H-8);
+  g.save(); g.translate(17, y0-h/2); g.rotate(-Math.PI/2); g.textAlign='center'; g.textBaseline='alphabetic'; g.fillText(ylabel, 0, 0); g.restore();
+  return {x0,y0,w,h};
+}
+function plotLineClipped(g,frame,xs,ys,opts){
+  const color=opts.color||'#2563eb', xmin = (opts.xmin!=null?opts.xmin:xs[0]), xmax=(opts.xmax!=null?opts.xmax:xs[xs.length-1]), ymin=(opts.ymin!=null?opts.ymin:0), ymax=(opts.ymax!=null?opts.ymax:1);
+  const x0=frame.x0, y0=frame.y0, w=frame.w, h=frame.h;
+  const spanX = (xmax-xmin)||1e-9, spanY=(ymax-ymin)||1e-9;
+  const sx = function(x){ return x0 + (x - xmin)/spanX*w; }
+  const sy = function(y){ return y0 - (y - ymin)/spanY*h; }
+  g.setLineDash(opts.dash||[]);
+  g.strokeStyle=color; g.lineWidth=2.4; g.beginPath();
+  for(let i=0;i<xs.length;i++){ const x=sx(xs[i]), y=sy(ys[i]); if(i===0) g.moveTo(x,y); else g.lineTo(x,y); }
+  g.stroke(); g.setLineDash([]);
+}
+function plotBars(g,frame,xs,ys,opts){
+  const xmin=(opts.xmin!=null?opts.xmin:xs[0]), xmax=(opts.xmax!=null?opts.xmax:xs[xs.length-1]), ymin=(opts.ymin!=null?opts.ymin:0), ymax=(opts.ymax!=null?opts.ymax:1);
+  const x0=frame.x0, y0=frame.y0, w=frame.w, h=frame.h;
+  const spanX = (xmax-xmin)||1e-9, spanY=(ymax-ymin)||1e-9;
+  const sx = function(x){ return x0 + (x - xmin)/spanX*w; }
+  const sy = function(y){ return y0 - (y - ymin)/spanY*h; }
+  g.fillStyle=opts.color||'#9ca3af';
+  const bw = Math.max(1, (sx(xs[1])-sx(xs[0])));
+  for(let i=0;i<xs.length;i++){ const x = sx(xs[i]) - bw/2; const y = sy(ys[i]); g.fillRect(x, y, bw, y0-y); }
+}
+
+/* A drag fires many input events per frame; one repaint per frame is all a screen can
+   show, so they are coalesced. */
+let _renderPending = false;
+function scheduleRender(){
+  if (_renderPending) return;
+  _renderPending = true;
+  requestAnimationFrame(function(){ _renderPending = false; render(); });
+}
+
+function render(){
+  const res = evalAll();
+  const xs_nm_out = res.xs_nm_out, pattern=res.pattern, dose=res.dose, thick=res.thick, Dmax=res.Dmax, T0=res.T0, Dc30=res.Dc30, V=res.V, DcPrime=res.DcPrime;
+
+  // Pattern & LSF
+  let ctx = prepCanvas(els.cPattern); const g1=ctx.g;
+  const xs_um = new Array(xs_nm_out.length); for(let i=0;i<xs_nm_out.length;i++){ xs_um[i]=xs_nm_out[i]/1000; }
+  let frame = drawAxesWithTicks(g1,ctx.W,ctx.H,'x (µm)','arb.',{xmin:xs_um[0],xmax:xs_um[xs_um.length-1],ymin:0,ymax:2,yDecimals:1});
+  plotBars(g1,frame,xs_um, pattern, {ymax:2});
+  const eff = effectivePsfParams();
+  const lsf = new Array(xs_nm_out.length); for(let i=0;i<xs_nm_out.length;i++){ lsf[i]=lsfDouble(xs_nm_out[i],eff.aEff,eff.bEff,eff.etaEff); }
+  const maxlsf = arrMax(lsf)||1; const lsfScaled = new Array(lsf.length); for(let i=0;i<lsf.length;i++) lsfScaled[i]=lsf[i]/maxlsf;
+  plotLineClipped(g1,frame,xs_um, lsfScaled, {color:'#16a34a', ymin:0, ymax:2});
+
+  // Dose
+  ctx = prepCanvas(els.cDose); const g2=ctx.g;
+  const yminDose=0, ymaxDose=Math.max(Dmax, DcPrime*1.2);
+  frame = drawAxesWithTicks(g2,ctx.W,ctx.H,'x (µm)','Dose (µC/cm²)',{xmin:xs_um[0],xmax:xs_um[xs_um.length-1],ymin:yminDose,ymax:ymaxDose});
+  plotLineClipped(g2,frame,xs_um, dose, {color:'#2563eb', ymin:yminDose, ymax:ymaxDose});
+  // Dc' line
+  g2.strokeStyle='#b45309'; g2.setLineDash([6,6]); g2.beginPath();
+  const yDc = frame.y0 - (DcPrime - yminDose)/(ymaxDose - yminDose) * frame.h;
+  g2.moveTo(frame.x0, yDc); g2.lineTo(frame.x0+frame.w, yDc); g2.stroke(); g2.setLineDash([]);
+  g2.fillStyle='#b45309'; g2.font='11px system-ui'; g2.textAlign='left'; g2.fillText('D\u2091 = '+DcPrime.toFixed(1)+' µC/cm²', frame.x0+6, yDc-6);
+
+  // Contrast curves
+  ctx = prepCanvas(els.cContrast); const g3=ctx.g;
+  const Dmin=Math.max(0.1, Math.min(Dc30, DcPrime)/50), DmaxC=Math.max(Math.max(Dc30, DcPrime)*5, (Dmax||1)*1.2);
+  const doses=new Array(400); for(let i=0;i<400;i++){ doses[i]=Dmin*Math.pow(DmaxC/Dmin, i/399); }
+  const th30 = new Array(400), thV = new Array(400);
+  for(let i=0;i<400;i++){ th30[i]=T_of_D_positive(doses[i], T0, Dc30, +els.gamma.value, +els.smooth.value); thV[i]=T_of_D_positive(doses[i], T0, DcPrime, +els.gamma.value, +els.smooth.value); }
+  const xsLog = new Array(400); for(let i=0;i<400;i++){ xsLog[i]=Math.log10(doses[i]); }
+  const xminLog=Math.log10(Dmin), xmaxLog=Math.log10(DmaxC);
+  const decadeMin=Math.ceil(xminLog), decadeMax=Math.floor(xmaxLog);
+  const logTicksX=[]; for(let k=decadeMin;k<=decadeMax;k++){ logTicksX.push({pos:k, label:'1e'+k}); }
+  frame = drawAxesWithTicks(g3,ctx.W,ctx.H,'Dose (µC/cm², log₁₀)','Thickness (nm)',{xmin:xminLog,xmax:xmaxLog,ymin:0,ymax:T0+100,logX:true,logTicksX:logTicksX});
+  const sx = function(x){ const span=(xmaxLog-xminLog)||1e-9; return frame.x0 + (x - xminLog)/span*frame.w; };
+  const sy = function(y){ return frame.y0 - (y - 0)/((T0+100) - 0)*frame.h; };
+  g3.strokeStyle='#2563eb'; g3.lineWidth=2; g3.setLineDash([]); g3.beginPath();
+  for(let i=0;i<xsLog.length;i++){ const x=sx(xsLog[i]), y=sy(th30[i]); if(i===0) g3.moveTo(x,y); else g3.lineTo(x,y);} g3.stroke();
+  g3.strokeStyle='#b91c1c'; g3.setLineDash([6,4]); g3.lineWidth=2; g3.beginPath();
+  for(let i=0;i<xsLog.length;i++){ const x=sx(xsLog[i]), y=sy(thV[i]); if(i===0) g3.moveTo(x,y); else g3.lineTo(x,y);} g3.stroke(); g3.setLineDash([]);
+  const xDc30 = sx(Math.log10(Dc30)), xDcP = sx(Math.log10(DcPrime));
+  g3.strokeStyle='#111827'; g3.setLineDash([4,4]); g3.beginPath(); g3.moveTo(xDc30, frame.y0-frame.h); g3.lineTo(xDc30, frame.y0); g3.stroke();
+  g3.strokeStyle='#b91c1c'; g3.setLineDash([4,4]); g3.beginPath(); g3.moveTo(xDcP, frame.y0-frame.h); g3.lineTo(xDcP, frame.y0); g3.stroke(); g3.setLineDash([]);
+  g3.fillStyle='#111827'; g3.font='11px system-ui'; g3.textAlign='center'; g3.fillText('D_c (30 keV)', xDc30, frame.y0+14);
+  g3.fillStyle='#b91c1c'; g3.fillText('D_c′ (scaled)', xDcP, frame.y0+28);
+
+  // Thickness
+  ctx = prepCanvas(els.cThick); const g4=ctx.g;
+  frame = drawAxesWithTicks(g4,ctx.W,ctx.H,'x (µm)','Thickness (nm)',{xmin:xs_um[0],xmax:xs_um[xs_um.length-1],ymin:0,ymax:T0+100});
+  // Fill area under the curve (light blue)
+  (function(){
+    const xmin=xs_um[0], xmax=xs_um[xs_um.length-1], ymin=0, ymax=T0+100;
+    const x0=frame.x0, y0=frame.y0, w=frame.w, h=frame.h;
+    const spanX=(xmax-xmin)||1e-9, spanY=(ymax-ymin)||1e-9;
+    const sx=(x)=> x0 + (x - xmin)/spanX*w;
+    const sy=(y)=> y0 - (y - ymin)/spanY*h;
+    g4.beginPath();
+    g4.moveTo(sx(xs_um[0]), sy(0));
+    for(let i=0;i<xs_um.length;i++){ g4.lineTo(sx(xs_um[i]), sy(thick[i])); }
+    g4.lineTo(sx(xs_um[xs_um.length-1]), sy(0));
+    g4.closePath();
+    g4.fillStyle='#bfdbfe';
+    g4.fill();
+  })();
+  plotLineClipped(g4,frame,xs_um, thick, {color:'#7c3aed', ymin:0, ymax:T0+100});
+}
+
+function attach(){
+  // Ensure alpha, beta, eta are disabled initially when lock is ON
+  els.alpha.disabled = els.beta.disabled = els.eta.disabled = els.lockV.checked;
+
+  const inputs = document.querySelectorAll('input');
+  inputs.forEach(function(el){
+    el.addEventListener('input', function(e){
+      if (e.target.id === 'lockV'){
+        if (els.lockV.checked){ baseAlpha30 = +els.alpha.value || baseAlpha30; baseBeta30 = +els.beta.value || baseBeta30; els.eta.value=0.70; }
+        els.alpha.disabled = els.beta.disabled = els.eta.disabled = els.lockV.checked;
+        cache.key=null;
+      }
+      // Dexp omitted on purpose - it scales the cached result rather than changing it
+      if (['L','p','nstripes','alpha','beta','eta','fov','V','lockV'].indexOf(e.target.id) >= 0){ cache.key=null; }
+      scheduleRender();
+    });
+  });
+  window.addEventListener('resize', scheduleRender);
+  els.resetBtn.addEventListener('click', function(){
+    // keep in step with the value= attributes in the markup above
+    els.L.value=10; els.p.value=50; els.nstripes.value=1; els.Dexp.value=200; els.alpha.value=10; els.beta.value=1.0; els.eta.value=0.3;
+    els.fov.value=1; els.N.value=1024; els.T0.value=200; els.gamma.value=5; els.Dc30.value=100; els.V.value=30; els.smooth.value=0;
+    els.lockV.checked=true; els.alpha.disabled=els.beta.disabled=els.eta.disabled=true; cache.key=null; render();
+  });
+  els.exportBtn.addEventListener('click', function(){
+    const items=[['pattern-psf', els.cPattern], ['dose', els.cDose], ['contrast', els.cContrast], ['thickness', els.cThick]];
+    for(const [name, cv] of items){ const link=document.createElement('a'); link.download='EBL_'+name+'.png'; link.href=cv.toDataURL('image/png'); link.click(); }
+  });
+  // initial paint
+  render();
+}
+
+
+// ---- Tooltips ----------------------------------------------------------------------
+// One floating box, positioned next to whichever badge is hovered or focused.
+const TIPS = {
+  fov:'<b>Field of view</b><br>Width of the simulated window, centred on the pattern. The physics is computed on a wider domain than this (field of view plus a few backscatter ranges) and then cropped, so the edges are not starved of backscattered dose.',
+  N:'<b>Output resolution</b><br>Number of sample points across the field of view used for plotting and for the thickness profile. It does not change the underlying convolution grid, only how finely the result is drawn.',
+  V:'<b>Acceleration voltage</b><br>Sets the electron energy. Two things follow: the critical dose scales roughly as <i>E</i><sup>0.75</sup>, and — if the lock below is on — so do the forward and backscatter widths α and β.',
+  L:'<b>Stripe width</b><br>Width of each exposed bar in the pattern. Compare it with α: once L approaches the forward-scatter width the bars stop resolving, whatever the dose.',
+  p:'<b>Pitch</b><br>Centre-to-centre spacing of the bars. The gap between bars is p − L; when that gap gets small relative to β the bars share backscattered dose and the spaces stop clearing.',
+  nstripes:'<b>Number of stripes</b><br>How many bars are written. More neighbours means more accumulated backscatter, so the centre of the array receives a higher dose than the ends — the proximity effect in its simplest form.',
+  Dexp:'<b>Nominal area dose</b><br>The dose you would program into the writer. It multiplies the whole delivered profile, so it moves the dose curve up and down against the critical dose without changing its shape.',
+  T0:'<b>Resist thickness</b><br>Starting thickness before development. The contrast curve maps delivered dose onto remaining thickness between T<sub>0</sub> and zero.',
+  gamma:'<b>Contrast γ</b><br>Slope of the contrast curve: γ = 1 / log<sub>10</sub>(D<sub>c</sub>/D<sub>top</sub>). High γ gives an almost binary response — steep sidewalls and sharper features. Low γ blurs the dose profile into a gradual thickness profile.',
+  Dc30:'<b>Critical dose at 30 keV</b><br>The dose that clears the resist completely, quoted at 30 keV. It is rescaled to the chosen voltage as D<sub>c</sub>′ = D<sub>c</sub>·(V/30) and drawn as the dashed red line.',
+  smooth:'<b>Smoothing</b><br>Blends between a hard linear roll-off and a smooth one at the ends of the contrast curve. Purely cosmetic for the model — it does not represent a physical process.',
+  alpha:'<b>α — forward scattering</b><br>Width of the narrow Gaussian, set by scattering as the beam enters the resist. A few nanometres to a few tens; it is what limits how fine a line you can resolve.',
+  beta:'<b>β — backscattering</b><br>Width of the broad Gaussian, from electrons that scatter deep into the substrate and return. Micrometres to tens of micrometres, and it grows with voltage — this is the range over which neighbouring features dose each other.',
+  eta:'<b>η — backscatter weight</b><br>How much of the total dose arrives through backscattering rather than directly. For silicon it is typically 0.5–0.75. With η = 0.7 the split is about 58% forward, 42% backscattered.',
+  lock:'<b>Lock to acceleration voltage</b><br>When on, α and β are scaled from their 30 keV values with the chosen voltage instead of being set by hand, and the three sliders are disabled. Turn it off to explore the PSF freely.'
+};
+(function(){
+  const box = document.getElementById('tipbox');
+  if (!box) return;
+  let open = null;
+  function show(badge){
+    const key = badge.getAttribute('data-tip');
+    const html = TIPS[key];
+    if (!html) return;
+    box.innerHTML = html;
+    box.style.display = 'block';
+    const b = badge.getBoundingClientRect(), r = box.getBoundingClientRect();
+    let x = b.right + 10, y = b.top - 6;
+    if (x + r.width > innerWidth - 8) x = Math.max(8, b.left - r.width - 10);
+    if (y + r.height > innerHeight - 8) y = Math.max(8, innerHeight - r.height - 8);
+    box.style.left = x + 'px';
+    box.style.top = y + 'px';
+    open = badge;
+  }
+  function hide(){ box.style.display='none'; open=null; }
+  document.addEventListener('mouseover', function(e){
+    const t = e.target.closest ? e.target.closest('.tip') : null;
+    if (t) show(t); else if (open && !box.contains(e.target)) hide();
+  });
+  document.addEventListener('click', function(e){
+    const t = e.target.closest ? e.target.closest('.tip') : null;
+    if (t){ e.preventDefault(); (open===t) ? hide() : show(t); }
+  });
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape') hide(); });
+  addEventListener('scroll', hide, true);
+})();
+
+syncLabels();
+attach();
+</script>
+</body>
+</html>
