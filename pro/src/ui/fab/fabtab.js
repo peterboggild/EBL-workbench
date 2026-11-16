@@ -8,7 +8,7 @@
 import { $, esc, toast, download, pickFile, openModal, readNum, numField, modalOpen } from '../dom.js';
 import { createFabEngine, autoVoxelNm, MAX_SLICES } from '../../core/fab/engine.js';
 import { sampleFor, sampleForLine, doseMapsFromRaster, BUDGETS } from '../../core/fab/device.js';
-import { M, MAT_NAMES, MAT_COLOR, RESIST_PRESETS, RESIST_LABELS, DEVELOPERS, DEPOSIT_MATERIALS, ETCH_MATERIALS, TRANSFER_MATERIALS, MAT_MAP, isResist, LIBRARY_PRESETS, LEARNING_RESISTS, STUDIO_DEVELOPERS, FAB_LEVELS, presetOf } from '../../core/fab/materials.js';
+import { M, MAT_NAMES, MAT_COLOR, RESIST_PRESETS, RESIST_LABELS, DEVELOPERS, DEPOSIT_MATERIALS, ETCH_MATERIALS, ETCH_NOTES, TRANSFER_MATERIALS, MAT_MAP, isResist, LIBRARY_PRESETS, LEARNING_RESISTS, STUDIO_DEVELOPERS, FAB_LEVELS, presetOf } from '../../core/fab/materials.js';
 import { deviceAreas, isExposedPurpose } from '../../core/geom/library.js';
 import { makeResist, remainingFraction } from '../../core/physics/resist.js';
 import { calibrationOf, devDeviation, describeCal } from '../../core/physics/devcal.js';
@@ -177,7 +177,7 @@ export function createFabTab(app) {
   function legend() {
     const rs = eng.state.resistStates || [];
     const resists = rs.length ? rs.flatMap((r) => [r.matId, r.matExpId]) : [M.PMMA, M.PMMA_EXP, M.CSAR, M.MEDUSA, M.S1813, M.SU8];
-    const list = [M.AIR, ...new Set(resists), M.GRAPHENE, M.MOS2, M.HBN, M.AU, M.CR, M.AL, M.POLYSI, M.SIO2, M.SI3N4, M.SI], key = list.join();
+    const list = [M.AIR, ...new Set(resists), M.GRAPHENE, M.MOS2, M.HBN, M.AU, M.CR, M.AL, M.POLYSI, M.SIO2, M.SI3N4, M.HFO2, M.TIO2, M.SI], key = list.join();
     if (key === legendKey) return; legendKey = key;
     $('fabLegend').innerHTML = list.map((m) => `<span class="row" style="gap:5px;"><span style="display:inline-block;width:12px;height:12px;border:1px solid #aaa;background:rgb(${MAT_COLOR[m].join(',')})"></span>${esc(MAT_NAMES[m])}</span>`).join('');
   }
@@ -384,7 +384,7 @@ export function createFabTab(app) {
   }
   function paramsHtml(type, lvl = level()) {
     switch (type) {
-      case 'deposit': return `<div class="three">${sel('fpMat', 'Material', DEPOSIT_MATERIALS)}${numField('fpThick', 'Thickness (nm)', 30, 1)}${sel('fpMethod', 'Method', { directional: 'Directional (evaporation)', conformal: 'Conformal (sputtering / CVD)' })}</div>`;
+      case 'deposit': return `<div class="three">${sel('fpMat', 'Material', DEPOSIT_MATERIALS)}${numField('fpThick', 'Thickness (nm)', 30, 1)}${sel('fpMethod', 'Method', { directional: 'Directional (evaporation)', conformal: 'Conformal (sputtering / CVD / ALD)' })}</div><div class="hint" id="fpMatNote" style="margin-top:4px;"></div>`;
       case 'transfer_2d': return `<div class="three">${sel('fpTMat', 'Material', TRANSFER_MATERIALS)}${numField('fpTSize', 'Flake size (nm)', 140, 10)}${numField('fpTThick', 'Layer (nm)', 1, 1)}</div>`;
       case 'spinresist': if (lvl === 'advanced') return `<div class="two"><div><div class="label">Resist (library)</div><select class="field" id="fpPreset">${libraryOptions()}</select></div><div><div class="label">Contrast curve <span class="q" data-tip="The curves the resist library holds for this resist — measured at DTU, datasheets, literature, best guesses, and your own — each for its own conditions. The film thickness, the development and the voltage it was measured at are filled in below.">?</span></div><select class="field" id="fpCurveSel"></select></div>${numField('fpRThick', 'Thickness (nm)', 100, 5)}
         <div><div class="label">Tone</div><select class="field" id="fpType" disabled><option value="positive">positive</option><option value="negative">negative</option></select></div>
@@ -409,12 +409,12 @@ export function createFabTab(app) {
       case 'develop': return `<div class="two"><div><div class="label">Resist</div><select class="field" id="fpTarget">${resistOptions()}</select></div><div><div class="label">Developer</div><select class="field" id="fpChem">${developerOptionsFor(null)}</select></div>${numField('fpTime', 'Time (s)', 60, 5)}${numField('fpTemp', 'Temperature (°C)', 21, 0.5)}</div><div class="hint" id="fpDevHint" style="margin-top:4px;"></div>
         <canvas id="fpCurve" style="width:100%;height:110px;display:block;margin-top:6px;"></canvas><div class="hint" id="fpCurveHint"></div>`;
       case 'descum': return `<div class="three">${numField('fpDTime', 'O₂ plasma (s)', 30, 1)}${numField('fpDRate', 'Resist rate (nm/s)', 0.5, 0.05)}${numField('fpDGr', 's per graphene ML', 30, 1)}</div><div class="hint" id="fpDSum" style="margin-top:4px;"></div>`;
-      case 'etch_rie': return `<div class="three">${sel('fpETarget', 'Target', ETCH_MATERIALS)}${numField('fpEDepth', 'Depth (nm)', 80, 5)}${numField('fpESel', 'Selectivity to resist', 10, 1)}</div>`;
+      case 'etch_rie': return `<div class="three">${sel('fpETarget', 'Target', ETCH_MATERIALS)}${numField('fpEDepth', 'Depth (nm)', 80, 5)}${numField('fpESel', 'Selectivity to resist', 10, 1)}</div><div class="hint" id="fpEtchNote" style="margin-top:4px;"></div>`;
       case 'etch_sf6': return `<div class="two">${numField('fpSDepth', 'Depth (nm)', 15, 1)}</div>`;
-      case 'etch_wet': return `<div class="two">${sel('fpWTarget', 'Target', ETCH_MATERIALS)}${numField('fpWDepth', 'Depth (nm)', 50, 5)}</div><div class="hint">Isotropic (e.g. BHF on SiO₂): every exposed face of the target recedes by the depth, so a pinhole in the mask etches a hemisphere and the undercut under a mask edge equals the depth. Other materials are not attacked; the etch goes round them.</div>`;
+      case 'etch_wet': return `<div class="two">${sel('fpWTarget', 'Target', ETCH_MATERIALS)}${numField('fpWDepth', 'Depth (nm)', 50, 5)}</div><div class="hint">Isotropic (e.g. BHF on SiO₂): every exposed face of the target recedes by the depth, so a pinhole in the mask etches a hemisphere and the undercut under a mask edge equals the depth. Other materials are not attacked; the etch goes round them.</div><div class="hint" id="fpEtchNote" style="margin-top:4px;"></div>`;
       case 'etch_koh': return `<div class="two">${sel('fpKConc', 'KOH (wt %)', { 30: '30 %', 40: '40 %', 50: '50 %' })}${numField('fpKTemp', 'Temperature (°C)', 80, 1)}${numField('fpKTime', 'Time (s)', 20, 1)}${numField('fpKOx', 'SiO₂ rate (nm/min) <span class="q" data-tip="How fast KOH thins a SiO₂ mask. Blank = (100) rate / 182 (Williams &amp; Muller: about 7.7 nm/min for thermal oxide in 30 % KOH at 80 °C). Si₃N₄ is not attacked.">?</span>', '', 0.5, 'placeholder="auto"')}</div>`
         + `<div style="margin-top:6px;">${sel('fpKMethod', 'Method <span class="q" data-tip="Auto: a 2D cut, or a 3D sample that is the same in every slice (a line, a trench), is etched by tracking the crystal facets themselves (Wulff–Jaccodine): exact planes, any etch time in milliseconds. Other 3D samples use the level set. Level set, fast: a coarser vertical cell, several times faster, edges a few nm off. A result for the same sample and settings is reused (undo, redo, replay).">?</span>', KOH_METHODS)}</div>`
-        + `<div class="hint" id="fpKHint" style="margin-top:4px;"></div><div class="hint">Single-crystal Si is etched at a rate that depends on its crystal plane (Sato et al., Sens. Actuators A 64 (1998) 87): {111} planes are almost a stop, so mask edges along &lt;110&gt; on a (100) wafer give 54.7° walls and V-grooves that stop by themselves, while convex corners are undercut. The wafer orientation is set under <b>Wafer orientation</b>. Poly-Si is etched isotropically, SiO₂ slowly, Al quickly; Si₃N₄ and metals are masks (resist is kept as a mask, with a warning: hot KOH attacks most resists).</div>`;
+        + `<div class="hint" id="fpKHint" style="margin-top:4px;"></div><div class="hint">Single-crystal Si is etched at a rate that depends on its crystal plane (Sato et al., Sens. Actuators A 64 (1998) 87): {111} planes are almost a stop, so mask edges along &lt;110&gt; on a (100) wafer give 54.7° walls and V-grooves that stop by themselves, while convex corners are undercut. The wafer orientation is set under <b>Wafer orientation</b>. Poly-Si is etched isotropically, SiO₂ slowly, Al quickly; Si₃N₄, HfO₂, TiO₂ and metals are masks (resist is kept as a mask, with a warning: hot KOH attacks most resists).</div>`;
       case 'liftoff': return `<div class="hint">Removes all resist, then everything no longer connected to the substrate.</div>`;
       case 'strip': return `<div class="hint">Removes all resist.</div>`;
       default: return '';
@@ -448,15 +448,15 @@ export function createFabTab(app) {
   function fillParams(type, p) {
     const set = (id, v) => { const e = $(id); if (e && v != null) e.value = v; };
     switch (type) {
-      case 'deposit': set('fpMat', p.material); set('fpThick', p.thickness); set('fpMethod', p.method); break;
+      case 'deposit': set('fpMat', p.material); set('fpThick', p.thickness); set('fpMethod', p.method); matNote(); break;
       case 'transfer_2d': set('fpTMat', p.material); set('fpTSize', p.flakeSize); set('fpTThick', p.layerThick); break;
       case 'spinresist': set('fpPreset', p.lib || p.resist); if (p.lib && $('fpCurveSel')) { $('fpCurveSel').innerHTML = curveOptions(p.lib); set('fpCurveSel', p.curveId || 'model'); set('fpCalTh', p.calThicknessNm); set('fpCalKV', p.calKV); extrasForm(p.lib, p.extras || {}, p.calExtras || {}); } set('fpRThick', p.thickness); set('fpType', p.type); set('fpGamma', p.contrast); set('fpSoft', Math.round(100 * (p.soft || 0))); set('fpD100', p.D100); set('fpDark', p.darkErosion); set('fpSide', p.sidewall); set('fpScum', p.scum); { const c = calibrationOf(p, RESIST_PRESETS[p.resist]); set('fpDevT', c.timeS); set('fpCalDev', c.developer); set('fpCalT', c.tempC); } set('fpClear', p.clearFrac ?? 0.5); curveNote(); drawCurve(); break;
       case 'expose': case 'uv_expose': set('fpSource', p.source === 'layout' ? 'layout' : p.source === 'custom' || p.pattern === 'custom' ? 'custom' : 'pattern'); if (p.source === 'custom' || p.pattern === 'custom') maskEd().setShapes(p.maskShapes); set('fpScale', p.scale ?? 1); set('fpPattern', p.pattern === 'custom' || p.pattern === 'layout' ? 'grating' : p.pattern); set('fpDose', p.dose); set('fpPitch', p.pitch); set('fpDuty', p.duty); set('fpLineW', p.lineW); set('fpDotPitch', p.dotPitch); set('fpDotDiam', p.dotDiam); set('fpDotSlice', p.dotSlice); syncExposeRows(); break;
       case 'develop': set('fpTarget', p.targetResist); $('fpChem').innerHTML = developerOptionsFor(p.targetResist); set('fpChem', p.developer); set('fpTime', p.devTime); set('fpTemp', p.tempC ?? calOfTarget(p.targetResist).tempC); devHint(); drawCurve(); break;
       case 'descum': set('fpDTime', p.time); set('fpDRate', p.rate); set('fpDGr', p.grSecPerML); descumSummary(); break;
-      case 'etch_rie': set('fpETarget', p.target); set('fpEDepth', p.depth); set('fpESel', p.selectivity); break;
+      case 'etch_rie': set('fpETarget', p.target); set('fpEDepth', p.depth); set('fpESel', p.selectivity); etchNote(); break;
       case 'etch_sf6': set('fpSDepth', p.depth); break;
-      case 'etch_wet': set('fpWTarget', p.target); set('fpWDepth', p.depth); break;
+      case 'etch_wet': set('fpWTarget', p.target); set('fpWDepth', p.depth); etchNote(); break;
       case 'etch_koh': set('fpKConc', p.conc); set('fpKTemp', p.temp); set('fpKTime', p.time); set('fpKMethod', p.method || 'auto'); if ($('fpKOx')) $('fpKOx').value = p.oxRate ?? ''; kohHint(); break;
       default: break;
     }
@@ -650,6 +650,25 @@ export function createFabTab(app) {
     }
     if (type === 'descum') { for (const id of ['fpDTime', 'fpDRate', 'fpDGr']) $(id).oninput = descumSummary; descumSummary(); }
     if (type === 'etch_koh') { for (const id of ['fpKConc', 'fpKTemp', 'fpKTime', 'fpKOx']) { $(id).oninput = kohHint; $(id).onchange = kohHint; } kohHint(); }
+    if (type === 'etch_rie' || type === 'etch_wet') { const t = type === 'etch_rie' ? 'fpETarget' : 'fpWTarget'; $(t).onchange = etchNote; etchNote(); }
+    if (type === 'deposit') {
+      // ALD dielectrics grow conformally: picking one sets the method (it can still be changed)
+      $('fpMat').onchange = () => { if (/^(HFO2|TIO2)$/.test(val('fpMat'))) $('fpMethod').value = 'conformal'; matNote(); };
+      matNote();
+    }
+  }
+  // what a real process would etch this target with (the engine's etch is generic)
+  function etchNote() {
+    const e = $('fpEtchNote'); if (!e) return;
+    const kind = $('fpETarget') ? 'rie' : 'wet', t = val(kind === 'rie' ? 'fpETarget' : 'fpWTarget'), note = ETCH_NOTES[kind][t];
+    e.innerHTML = note ? `<b>In practice:</b> ${esc(note)}` : '';
+  }
+  function matNote() {
+    const e = $('fpMatNote'); if (!e) return;
+    const m = val('fpMat');
+    e.innerHTML = m === 'HFO2' ? 'Atomic layer deposition (TEMAHf or HfCl₄ + H₂O, 150–300 °C, ≈ 0.1 nm per cycle): conformal and pinhole-free. Amorphous as deposited, κ ≈ 16–20 (≈ 25 once crystallised); breakdown ≈ 4–6 MV/cm.'
+      : m === 'TIO2' ? 'Atomic layer deposition (TiCl₄ or TDMAT + H₂O, 100–250 °C, ≈ 0.04–0.06 nm per cycle): conformal. κ ≈ 30–60 amorphous / anatase (≈ 80+ rutile), but a small band gap (≈ 3.2 eV): leaky, breakdown only ≈ 1–2 MV/cm.'
+      : '';
   }
   // the rates this KOH step will use, the depth it reaches, and what the walls will be on this sample
   function kohHint() {
@@ -1021,7 +1040,7 @@ export function createFabTab(app) {
   // would get (the resist's preset or library curve, the develop conditions, KOH defaults). Names
   // (materials, resists, developers) are matched loosely; an unknown one is an error listing what exists.
   const norm = (v) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const ALIAS = { gold: 'AU', chromium: 'CR', chrome: 'CR', aluminium: 'AL', aluminum: 'AL', oxide: 'SIO2', silicondioxide: 'SIO2', thermaloxide: 'SIO2', siliconoxide: 'SIO2', nitride: 'SI3N4', siliconnitride: 'SI3N4', sin: 'SI3N4', polysilicon: 'POLYSI', poly: 'POLYSI', silicon: 'SI',
+  const ALIAS = { gold: 'AU', chromium: 'CR', chrome: 'CR', aluminium: 'AL', aluminum: 'AL', oxide: 'SIO2', silicondioxide: 'SIO2', thermaloxide: 'SIO2', siliconoxide: 'SIO2', nitride: 'SI3N4', siliconnitride: 'SI3N4', sin: 'SI3N4', hafnia: 'HFO2', hafniumoxide: 'HFO2', hafniumdioxide: 'HFO2', hfo2: 'HFO2', titania: 'TIO2', titaniumoxide: 'TIO2', titaniumdioxide: 'TIO2', tio2: 'TIO2', polysilicon: 'POLYSI', poly: 'POLYSI', silicon: 'SI',
     pmma950k: 'PMMA', pmmaa4: 'PMMA', pmmaa2: 'PMMA', pmmaa6: 'PMMA', pmma50k: 'PMMA50K', csar62: 'CSAR', arp6200: 'CSAR', csar: 'CSAR', zep520a: 'ZEP', zep520: 'ZEP', mrebl: 'MREBL', mrebl6000: 'MREBL', arn7520: 'ARN7520', arn7520new: 'ARN7520', medusa82: 'MEDUSA', arp617: 'ARP617', su8: 'SU8', man2400: 'MAN2400', az5214: 'AZ5214E',
     hbngraphenehbn: 'HBN_GRAPHENE_HBN', encapsulatedgraphene: 'HBN_GRAPHENE_HBN', mos2: 'MOS2', molybdenumdisulfide: 'MOS2',
     mibkipa: 'MIBK_IPA', mibkipa13: 'MIBK_IPA', mibkipa11: 'MIBK_IPA_11', mf319: 'MF319', azmif: 'MF319', ipa: 'IPA', ipawater: 'IPA_H2O', ipah2o: 'IPA_H2O', ipah2o73: 'IPA_H2O', amylacetate: 'AR600_546', ar600546: 'AR600_546', zedn50: 'ZEDN50', oxylene: 'OXYLENE', xylene: 'XYLENE', tmah: 'TMAH238', tmah238: 'TMAH238', az726mif: 'TMAH238', pgmea: 'SU8_DEV', mad525: 'MAD525' };

@@ -11,13 +11,15 @@ export const M = {
   GRAPHENE: 22, MOS2: 23, HBN: 24, AU: 25, CR: 26, AL: 27,
   ZEP: 28, ZEP_EXP: 29, HSQ: 30, HSQ_EXP: 31, MREBL: 32, MREBL_EXP: 33, ARN7520: 34, ARN7520_EXP: 35,
   PMMA50K: 36, PMMA50K_EXP: 37, ARP617: 38, ARP617_EXP: 39,
+  // high-k ALD dielectrics (2026-11-16)
+  HFO2: 40, TIO2: 41,
 };
 
 export const MAT_NAMES = ['Air', 'Resist', 'Resist (exposed)', 'Metal', 'Poly-Si', 'SiO₂', 'Si₃N₄', 'Si',
   'PMMA', 'PMMA (exposed)', 'CSAR', 'CSAR (exposed)', 'MEDUSA', 'MEDUSA (exposed)',
   'S1813', 'S1813 (exposed)', 'AZ5214E', 'AZ5214E (exposed)', 'SU-8', 'SU-8 (exposed)', 'ma-N 2400', 'ma-N 2400 (exposed)',
   'Graphene', 'MoS₂', 'hBN', 'Au', 'Cr', 'Al',
-  'ZEP 520A', 'ZEP 520A (exposed)', 'HSQ', 'HSQ (exposed)', 'mr-EBL 6000', 'mr-EBL 6000 (exposed)', 'AR-N 7520', 'AR-N 7520 (exposed)', 'PMMA 50K', 'PMMA 50K (exposed)', 'AR-P 617', 'AR-P 617 (exposed)'];
+  'ZEP 520A', 'ZEP 520A (exposed)', 'HSQ', 'HSQ (exposed)', 'mr-EBL 6000', 'mr-EBL 6000 (exposed)', 'AR-N 7520', 'AR-N 7520 (exposed)', 'PMMA 50K', 'PMMA 50K (exposed)', 'AR-P 617', 'AR-P 617 (exposed)', 'HfO₂', 'TiO₂'];
 
 export const MAT_COLOR = [
   [255, 255, 255], [255, 170, 195], [255, 120, 160], [180, 190, 210], [160, 140, 120], [140, 210, 245], [180, 230, 180], [168, 176, 188],
@@ -26,10 +28,11 @@ export const MAT_COLOR = [
   [128, 128, 128], [245, 220, 80], [110, 165, 255], [222, 178, 74], [205, 209, 215], [130, 136, 150],
   [225, 195, 250], [175, 135, 228], [208, 228, 252], [145, 185, 238], [255, 205, 218], [226, 140, 165], [242, 226, 188], [206, 176, 112],
   [255, 222, 200], [242, 168, 140], [255, 240, 205], [236, 200, 120],
+  [52, 168, 140], [125, 110, 190],
 ];
 
 // step-param material names → M (METAL kept for legacy recipes)
-export const MAT_MAP = { METAL: M.AU, AU: M.AU, CR: M.CR, AL: M.AL, POLYSI: M.POLYSI, SIO2: M.SIO2, SI3N4: M.SI3N4, SI: M.SI, GRAPHENE: M.GRAPHENE, MOS2: M.MOS2, HBN: M.HBN };
+export const MAT_MAP = { METAL: M.AU, AU: M.AU, CR: M.CR, AL: M.AL, POLYSI: M.POLYSI, SIO2: M.SIO2, SI3N4: M.SI3N4, SI: M.SI, GRAPHENE: M.GRAPHENE, MOS2: M.MOS2, HBN: M.HBN, HFO2: M.HFO2, TIO2: M.TIO2 };
 export const RESIST_MAT_MAP = { PMMA: M.PMMA, CSAR: M.CSAR, MEDUSA: M.MEDUSA, S1813: M.S1813, AZ5214E: M.AZ5214E, SU8: M.SU8, MAN2400: M.MAN2400, ZEP: M.ZEP, HSQ: M.HSQ, MREBL: M.MREBL, ARN7520: M.ARN7520, PMMA50K: M.PMMA50K, ARP617: M.ARP617, custom: M.RESIST };
 
 export const isMetal = (m) => m === M.AU || m === M.CR || m === M.AL || m === M.METAL;
@@ -101,6 +104,33 @@ export const STUDIO_DEVELOPERS = { ...DEVELOPERS };
 // and the resist library's developers (the studio's own names win)
 for (const [k, v] of Object.entries(DEV_NAMES)) if (!(k in DEVELOPERS)) DEVELOPERS[k] = v;
 
-export const DEPOSIT_MATERIALS = { AU: 'Au — gold', CR: 'Cr — chromium', AL: 'Al — aluminium', SIO2: 'SiO₂', POLYSI: 'Poly-Si', SI3N4: 'Si₃N₄' };
-export const ETCH_MATERIALS = { SIO2: 'SiO₂', SI: 'Si', POLYSI: 'Poly-Si', SI3N4: 'Si₃N₄', AU: 'Au', CR: 'Cr', AL: 'Al' };
+export const DEPOSIT_MATERIALS = { AU: 'Au — gold', CR: 'Cr — chromium', AL: 'Al — aluminium', SIO2: 'SiO₂', POLYSI: 'Poly-Si', SI3N4: 'Si₃N₄', HFO2: 'HfO₂ — ALD high-k', TIO2: 'TiO₂ — ALD high-k' };
+export const ETCH_MATERIALS = { SIO2: 'SiO₂', SI: 'Si', POLYSI: 'Poly-Si', SI3N4: 'Si₃N₄', HFO2: 'HfO₂', TIO2: 'TiO₂', AU: 'Au', CR: 'Cr', AL: 'Al' };
+// What each etch target is etched with in practice. The engine's RIE and wet etches are generic (a
+// depth, a selectivity to resist, one material attacked); these notes say what chemistry a real
+// process would use and what it would also attack, which the engine does not model.
+export const ETCH_NOTES = {
+  rie: {
+    SIO2: 'CHF₃/CF₄ (+Ar) RIE: SiO₂ ≈ 20–50 nm/min, selectivity to PMMA ≈ 1–3, to ZEP/CSAR ≈ 2–5.',
+    SI: 'SF₆/O₂ or HBr/Cl₂ RIE; cryogenic SF₆/O₂ or Bosch for deep, vertical walls.',
+    POLYSI: 'HBr/Cl₂ or SF₆-based RIE; HBr stops well on thin SiO₂.',
+    SI3N4: 'CHF₃/O₂ or CF₄/O₂ RIE: ≈ 30–60 nm/min.',
+    HFO2: 'Cl₂/BCl₃ (+Ar) ICP: slow (≈ 1–10 nm/min; HfCl₄ is barely volatile) and mostly physical, so selectivity to resist is ≈ 0.5–2. Fluorine plasmas leave HfF₄ and stop. A metal or SiO₂ hard mask is common.',
+    TIO2: 'Cl₂/BCl₃ or SF₆/CHF₃ (+Ar) RIE/ICP: ≈ 10–50 nm/min, selectivity to resist ≈ 1–3.',
+    AU: 'Ar ion milling (Au has no volatile compounds at room temperature): redeposition on the walls.',
+    CR: 'Cl₂/O₂ RIE (volatile CrO₂Cl₂), or wet Cr etchant.',
+    AL: 'Cl₂/BCl₃ RIE; rinse at once afterwards (Cl residue corrodes Al).',
+  },
+  wet: {
+    SIO2: 'BHF (7:1): ≈ 70–100 nm/min on thermal oxide, faster on deposited oxide.',
+    SI: 'Isotropic Si etch: HNA (HF/HNO₃/CH₃COOH) or XeF₂ vapour.',
+    POLYSI: 'HNA, or TMAH/KOH (anisotropic, see KOH).',
+    SI3N4: 'Hot H₃PO₄ (≈ 160 °C): ≈ 4–5 nm/min, very selective to SiO₂.',
+    HFO2: 'Dilute HF (1–5 %): as-deposited (amorphous) ALD HfO₂ ≈ 1–5 nm/min; once annealed and crystallised it is nearly HF-proof. HF attacks any SiO₂ it reaches much faster — the engine does not model that.',
+    TIO2: 'Dilute HF (fast), or hot H₂SO₄ / SC-1 (NH₄OH + H₂O₂, slow). Amorphous ALD TiO₂ etches much faster than crystallised (anatase) film. HF also attacks SiO₂ — not modelled.',
+    AU: 'KI/I₂ gold etchant.',
+    CR: 'Ceric ammonium nitrate Cr etchant.',
+    AL: 'H₃PO₄-based Al etchant (≈ 40 °C).',
+  },
+};
 export const TRANSFER_MATERIALS = { GRAPHENE: 'Graphene', MOS2: 'MoS₂', HBN_GRAPHENE_HBN: 'hBN / graphene / hBN stack' };

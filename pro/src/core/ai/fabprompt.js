@@ -20,10 +20,10 @@ STEP TYPES (thicknesses and depths in nm, times in s, temperatures in °C, doses
 - {"type":"uv_expose", ... same fields, dose in mJ/cm²}   for UV resists (S1813, AZ5214E, SU8, MAN2400)
 - {"type":"develop", "resist": RESIST, "developer": DEVELOPER, "time_s": 60, "temp_c": 21}
 - {"type":"descum", "time_s": 30}                         O₂ plasma: removes resist scum (do it before depositing metal for lift-off) and etches graphene
-- {"type":"deposit", "material": "AU"|"CR"|"AL"|"SIO2"|"POLYSI"|"SI3N4", "thickness_nm": 50, "method": "directional"|"conformal"}   evaporation is directional (good for lift-off), sputtering/CVD conformal
+- {"type":"deposit", "material": "AU"|"CR"|"AL"|"SIO2"|"POLYSI"|"SI3N4"|"HFO2"|"TIO2", "thickness_nm": 50, "method": "directional"|"conformal"}   evaporation is directional (good for lift-off), sputtering/CVD/ALD conformal; HfO₂ and TiO₂ are ALD high-k dielectrics (always conformal)
 - {"type":"liftoff"}                                      removes the resist and the film on it
 - {"type":"strip"}                                        removes all resist
-- {"type":"etch_rie", "target": "SIO2"|"SI"|"POLYSI"|"SI3N4"|"AU"|"CR"|"AL", "depth_nm": 80, "selectivity": 10}   anisotropic dry etch through the resist mask
+- {"type":"etch_rie", "target": "SIO2"|"SI"|"POLYSI"|"SI3N4"|"HFO2"|"TIO2"|"AU"|"CR"|"AL", "depth_nm": 80, "selectivity": 10}   anisotropic dry etch through the resist mask
 - {"type":"etch_wet", "target": ..., "depth_nm": 50}      isotropic (e.g. BHF on SiO₂): undercuts the mask by the depth
 - {"type":"etch_koh", "concentration_percent": 30|40|50, "temp_c": 80, "time_s": 60}   anisotropic Si etch (crystal planes); mask with SiO₂ or Si₃N₄
 - {"type":"etch_sf6", "depth_nm": 15}                     etches MoS₂ / hBN 2D layers

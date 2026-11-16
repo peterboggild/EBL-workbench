@@ -21,6 +21,7 @@ export const ELEMENTS = {
   Ge: { Z: 32, A: 72.630, I: 350.0 },
   As: { Z: 33, A: 74.922, I: 347.0 },
   In: { Z: 49, A: 114.818, I: 488.0 },
+  Hf: { Z: 72, A: 178.49, I: 705.0 },
   Au: { Z: 79, A: 196.967, I: 790.0 },
 };
 
@@ -34,6 +35,9 @@ export const MATERIALS = {
   Si: { name: 'Si', formula: { Si: 1 }, rho: 2.33, I: 173.0 },
   SiO2: { name: 'SiO₂', formula: { Si: 1, O: 2 }, rho: 2.20, I: 139.2 },
   Si3N4: { name: 'Si₃N₄', formula: { Si: 3, N: 4 }, rho: 3.17 },
+  // ALD films: densities of as-deposited amorphous layers (crystalline HfO₂ 9.7, anatase TiO₂ 3.9)
+  HfO2: { name: 'HfO₂ (ALD)', formula: { Hf: 1, O: 2 }, rho: 9.5 },
+  TiO2: { name: 'TiO₂ (ALD)', formula: { Ti: 1, O: 2 }, rho: 3.8 },
   GaAs: { name: 'GaAs', formula: { Ga: 1, As: 1 }, rho: 5.32, I: 384.9 },
   InP: { name: 'InP', formula: { In: 1, P: 1 }, rho: 4.81 },
   Ge: { name: 'Ge', formula: { Ge: 1 }, rho: 5.32, I: 350.0 },
