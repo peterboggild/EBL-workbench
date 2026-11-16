@@ -457,10 +457,9 @@ export function createFabEngine() {
     }
     s.resistStates = [];
   }
-  function strip() {
-    for (let z = 0; z < s.D; z++) { const g = s.grid[z]; for (let i = 0; i < s.W * s.H; i++) if (isResist(g[i])) g[i] = M.AIR; }
-    s.resistStates = [];
-  }
+  // Removing the resist takes whatever sat on it along (the film over the resist is lifted off),
+  // so a strip never leaves a floating layer: same as lift-off.
+  function strip() { liftoff(); }
   function etchExposedGraphene(nML) {
     if (nML <= 0) return;
     const budget = nML * Math.max(1, Math.round(GRAPHENE_ML_NM / s.nmVert));
