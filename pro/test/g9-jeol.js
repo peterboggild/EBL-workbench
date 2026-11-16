@@ -15,8 +15,8 @@ import { importBeamerPsf, parseBeamerPsfXml, beamerPsfText, looksLikeBeamerPsf }
 import { radialIntegral } from '../src/core/psf/psf.js';
 import { tablePSF, psfLabel } from '../src/core/psf/settings.js';
 import { readGds } from '../src/core/gds/read.js';
-import { JBX9500_DTU as P } from '../src/core/jeol/profile.js';
-import { patternStats, doseRanks, writeTime, currentSweep, jdfText, sdfText, checkPlan, parseWrtestCSV } from '../src/core/jeol/plan.js';
+import { JBX9500_DTU as P } from '../plugins/jeol9500/profile.js';
+import { patternStats, doseRanks, writeTime, currentSweep, jdfText, sdfText, checkPlan, parseWrtestCSV } from '../plugins/jeol9500/plan.js';
 import { makeLibrary, makeCell, makeRef } from '../src/core/geom/library.js';
 import { makeRect, makePoly } from '../src/core/geom/shapes.js';
 

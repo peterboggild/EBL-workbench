@@ -43,11 +43,10 @@ export const TUTORIALS = [
   { id: 'an-print', module: 'analysis', title: 'Will it print? Probes, widths and dose to size', blurb: 'Probe the features, read the width against dose, the dose to size, the developed resist and the verdict.' },
   { id: 'an-window', module: 'analysis', title: 'One dose for everything: the process window', blurb: 'Dose windows, tolerance, the common window — before and after proximity correction.' },
   { id: 'an-calibrate', module: 'analysis', title: 'Calibrate from your dose test', blurb: 'Measured widths fix the clearing dose and the backscatter ratio; hand the dose to the JEOL tab.' },
-  { id: 'jl-warnings', module: 'jeol', title: 'Warnings, common mistakes and pitfalls', warn: true, blurb: 'Machine-specific numbers, the 10 ns limit, RESIST and ranks, BEAMER, what you still do by hand.' },
-  { id: 'jl-plan', module: 'jeol', title: 'Plan a write: current and write time', blurb: 'The pattern, the beam condition, where the time goes, and choosing a current.' },
-  { id: 'jl-files', module: 'jeol', title: 'Dose ranks and the job files', blurb: 'RESIST and the ranks, the jobdeck and schedule, BEAMER, and comparing with JEOL\'s estimate.' },
   { id: 'settings', module: '*', title: 'Important settings (all modules)', blurb: 'The settings you change most often, module by module.' },
 ];
+// plugins add their own (module = the plugin's tab id)
+export function addTutorials(list) { for (const t of list) if (!TUTORIALS.some((q) => q.id === t.id)) TUTORIALS.splice(TUTORIALS.length - 1, 0, t); }
 export const tutorialFile = (t) => `${TUTORIAL_DIR}${t.id}.mp4`;
 export const tutorialsFor = (module) => TUTORIALS.filter((t) => t.module === module || t.module === '*').sort((a, b) => (b.warn ? 1 : 0) - (a.warn ? 1 : 0));
 
@@ -123,16 +122,19 @@ export function installTutorials() {
       b.onclick = () => { if (!b.disabled) play(t); };
     }
   }
-  for (const b of tabs.querySelectorAll('button[data-tab]')) {
+  // a T beside every tab that has tutorials (again when a plugin adds a tab later)
+  const attach = () => { for (const b of tabs.querySelectorAll('button[data-tab]')) {
     const module = b.dataset.tab;
+    if (b.nextElementSibling?.classList.contains('tut-t')) continue;
     if (!TUTORIALS.some((t) => t.module === module)) continue;
     const t = document.createElement('span');
     t.className = 'tut-t'; t.textContent = 'T'; t.dataset.module = module; t.title = `Tutorials for ${b.textContent.trim()}`;
     t.setAttribute('role', 'button'); t.tabIndex = 0;
     t.onclick = (e) => { e.stopPropagation(); if (menu && menu.dataset.module === module) closeMenu(); else { openMenu(module, t); menu.dataset.module = module; } };
     b.after(t);
-  }
+  } };
+  attach();
   document.addEventListener('mousedown', (e) => { if (menu && !menu.contains(e.target) && !e.target.closest('.tut-t')) closeMenu(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (player) { closePlayer(); e.stopPropagation(); } else closeMenu(); } }, true);
-  return { open: openMenu, play: (id) => { const t = TUTORIALS.find((q) => q.id === id); if (t) play(t); }, close: () => { closeMenu(); closePlayer(); }, probe: (id) => probe(TUTORIALS.find((q) => q.id === id)) };
+  return { refresh: attach, open: openMenu, play: (id) => { const t = TUTORIALS.find((q) => q.id === id); if (t) play(t); }, close: () => { closeMenu(); closePlayer(); }, probe: (id) => probe(TUTORIALS.find((q) => q.id === id)) };
 }

@@ -1768,3 +1768,33 @@ writes a short operation list, a deterministic engine makes the geometry.
   flow (Discard replays it as it was). A step the simulator cannot run goes back to the model once.
 - Gates G1G 49, G1H 35, G12 47, G12B 44 (at three window sizes), G5AI 20. Not tested: a real API call
   (no key on this PC) — the stand-in model exercises everything but the network.
+## 12. Plugins (2026-11-16)
+
+Machine- and application-specific modules are **plugins**: one definition object each, mounted by the
+plugin host (`src/plugins/host.js`) as a tab of their own. Peter's request: the JEOL tab was the pilot;
+Fab Studio stays built in (it is woven into Exposure, Resists, AI recipes and Graphene FET), behind
+its engine's own interface.
+
+- **Where:** `source/plugins/<id>/plugin.js` (+ its own files). A plugin may import `src/core/**` (the
+  Workbench's core is its library; it is bundled into the plugin). It sees the running Workbench only
+  through the host API: `project() library() writing() data() version() nominalDose() isActive()
+  markDirty() showTab() exportGds()` and `ui` ($, esc, toast, download, pickFile, openModal,
+  numField, readNum).
+- **Definition (API 1):** `{id, apiVersion: 1, name, version, kind: 'machine'|'process'|'analysis',
+  description, author, tab: {id, label, title}, css, projectKey, tutorials, doseTargets, mount(host,
+  root) → {show, reset}}`. Machine tabs are amber and come after Analysis; others before Analysis.
+- **Saved data:** `project.settings[projectKey]` (JEOL: `settings.jeol`, as before, so old projects
+  open unchanged). The project file keeps it when the plugin is missing or switched off.
+- **Contributions:** tutorials (T beside the plugin's tab; videos in tutorial/videos/<id>.mp4) and
+  dose targets (a button each in Analysis → "Use in JEOL tab").
+- **Built in:** `source/plugins.json` lists the plugins bundled into the page (virtual module
+  `ebw:builtin-plugins` in build.js; `--plugins=a,b|none` overrides). Standard and Pro ship with
+  jeol9500.
+- **Stand-alone files:** `node build.js --plugin <id>` → `dist/plugins/<id>.ebw-plugin.js`, one IIFE
+  that calls `globalThis.EBLWorkbench.registerPlugin(def)`. Loaded at run time:
+  Standard (file://): ⚙ Settings → Plugins → Load plugin file… (kept in localStorage);
+  Pro: every `*.js` in the `plugins/` folder beside the page (`GET /api/ebw/plugins`).
+- **Settings → Plugins:** the list (origin, version, errors), on/off per browser, Remove for loaded files.
+- **Trust:** a plugin runs with full access to the page; the dialog says so. Only load trusted files.
+- **Gates:** G13 (22 checks: built-in JEOL, on/off, a page without plugins, a hand-loaded file,
+  project data surviving, the Pro folder); G8/G9/G9B/G10B updated to the plugin.

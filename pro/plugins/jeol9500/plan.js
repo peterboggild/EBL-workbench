@@ -16,10 +16,10 @@
 //
 // Units: nm and nm² for geometry, µC/cm² for dose, nA for current, seconds for time.
 
-import { area as shapeArea, bboxLocal, bboxWorld, outlineWorld } from '../geom/shapes.js';
-import { isExposedPurpose } from '../geom/library.js';
-import { isPackedCell, shapeAt } from '../geom/pack.js';
-import { compose, gdsLinear, applyBBox } from '../geom/transform.js';
+import { area as shapeArea, bboxLocal, bboxWorld, outlineWorld } from '../../src/core/geom/shapes.js';
+import { isExposedPurpose } from '../../src/core/geom/library.js';
+import { isPackedCell, shapeAt } from '../../src/core/geom/pack.js';
+import { compose, gdsLinear, applyBBox } from '../../src/core/geom/transform.js';
 
 // ---------------------------------------------------------------- shapes of a cell, packed or not
 function* shapesOf(c) {

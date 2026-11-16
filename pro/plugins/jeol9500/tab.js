@@ -4,10 +4,10 @@
 // pattern file itself (.v30) is made by BEAMER from the Workbench's dose-class GDS.
 //
 // Settings live in project.settings.jeol, so they travel with the project file.
+// Part of the jeol9500 plugin: it sees the Workbench only through the plugin host (src/plugins/host.js).
 
-import { $, esc, toast, download, pickFile } from '../dom.js';
-import { JBX9500_DTU } from '../../core/jeol/profile.js';
-import { patternStats, doseRanks, writeTime, currentSweep, jdfText, sdfText, checkPlan, parseWrtestCSV, fmtHMS } from '../../core/jeol/plan.js';
+import { JBX9500_DTU } from './profile.js';
+import { patternStats, doseRanks, writeTime, currentSweep, jdfText, sdfText, checkPlan, parseWrtestCSV, fmtHMS } from './plan.js';
 
 const P = JBX9500_DTU;
 const SEG = [
@@ -23,11 +23,12 @@ export const JEOL_DEFAULTS = {
   magazine: 'WAFER', jdfName: 'pattern', v30: 'pattern.v30', jobName: 'WAFER', shelf: 6, slot: '3C', path: 'DRF5M',
 };
 
-export function createJeolTab(app) {
-  const root = $('tab-jeol');
+export function mountJeolTab(host, root) {
+  const { $, esc, toast, download, pickFile } = host.ui;
+  // the few things of the Workbench this tab reads, all through the host
+  const app = { get project() { return host.project(); }, get version() { return host.version(); }, markDirty: host.markDirty, nominalDose: host.nominalDose, isTabActive: () => host.isActive() };
   const S = () => {
-    app.project.settings ??= {};
-    const s = app.project.settings.jeol ??= {};
+    const s = host.data();
     for (const [k, v] of Object.entries(JEOL_DEFAULTS)) if (s[k] === undefined) s[k] = Array.isArray(v) ? [...v] : typeof v === 'object' && v ? { ...v } : v;
     return s;
   };
@@ -256,7 +257,7 @@ export function createJeolTab(app) {
   const guard = () => { if (!last || last.error) { toast('Nothing to write yet — see the Pattern panel.'); return false; } if (last.checks.some((c) => c.level === 'error')) toast('Downloaded, but the Problems panel lists errors: fix them before SCHD.', 5000); return true; };
   $('jlDlJdf').onclick = () => { if (guard()) download(`${last.job.jdfName}.jdf`, jdfText(last.job), 'text/plain'); };
   $('jlDlSdf').onclick = () => { if (guard()) download(`${last.job.magazine.toLowerCase()}.sdf`, sdfText(last.job), 'text/plain'); };
-  $('jlDlGds').onclick = () => { $('btnExportGds').click(); if (!app.project.writing?.active) toast('The dose-class export needs fractured writing data (Exposure → Fracture &amp; correct → Use as writing data). Without it, export the design and assign the doses per layer in BEAMER (the Layers column of the dose ranks).', 8000); };
+  $('jlDlGds').onclick = () => { host.exportGds(); if (!app.project.writing?.active) toast('The dose-class export needs fractured writing data (Exposure → Fracture &amp; correct → Use as writing data). Without it, export the design and assign the doses per layer in BEAMER (the Layers column of the dose ranks).', 8000); };
   $('jlCsv').onclick = () => pickFile('.csv,text/csv,text/plain', (text, name) => {
     const w = parseWrtestCSV(text);
     if (!w || !w.layers.length) { alert(`${name} is not a JEOL wrtest estimate (no "wrtest" header or no LAYER section).`); return; }
@@ -287,12 +288,6 @@ export function createJeolTab(app) {
 }
 
 export const JEOL_CSS = `
-  .tabs button.machine { color:#f6b44f; }
-  .tabs button.machine:hover { background:#3a2a10; color:#ffd28a; }
-  .tabs button.machine.active { background:#f59e0b; color:#1b1203; }
-  .machine-banner { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 12px; padding:8px 12px; border-radius:10px;
-    background:linear-gradient(90deg,#fff4e0,#fffaf2); border:1px solid #f3c27a; color:#7a4a00; font-size:13px; }
-  .machine-chip { font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; background:#f59e0b; color:#1b1203; border-radius:6px; padding:1px 7px; }
   #tab-jeol .panel { border-color:#efd8b4; }
   #tab-jeol .section-title { color:#7a4a00; }
   .jl-total span { font-size:28px; font-weight:700; letter-spacing:.01em; }

@@ -5,7 +5,11 @@
 // localStorage when "Remember on this computer" is ticked, otherwise in sessionStorage (gone when the
 // tab closes). It is sent only to the provider it belongs to.
 
-import { $, esc, openModal, store } from './dom.js';
+import { $, esc, openModal, store, pickFile, toast } from './dom.js';
+
+// the plugin host (main.js hands it over), for the Plugins pane
+let pluginHost = null;
+export const setPluginHost = (h) => { pluginHost = h; };
 import { PROVIDERS, modelInfo, callModel } from './ai/providers.js';
 
 const PREF_KEY = 'ebw-ai-settings-v1', KEY_LOCAL = 'ebw-ai-keys-v1', KEY_SESSION = 'ebw-ai-keys-session-v1';
@@ -32,10 +36,11 @@ const listeners = new Set();
 export const onAiSettings = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 export const aiLabel = (s = aiSettings()) => `${modelInfo(s.provider, s.model).name}`;
 
-export function openSettings() {
+export function openSettings(pane = 'ai') {
   const cur = aiSettings();
   const st = { provider: cur.provider, models: { ...cur.models }, keys: { ...cur.keys }, remember: cur.remember };
-  const html = `<div class="set-tabs"><button class="on" data-t="ai">AI assistant</button></div>
+  const html = `<div class="set-tabs"><button data-t="ai">AI assistant</button><button data-t="plugins">Plugins</button></div>
+  <div class="set-pane" data-p="plugins"><div id="setPlugins"></div></div>
   <div class="set-pane" data-p="ai">
     <p class="hint" style="margin-top:0;">The AI assistant (✦ in Pattern Studio) writes patterns and changes from a sentence. It uses <b>your own</b> account with an AI provider: paste an API key from that provider here. Each request costs a few cents or less; the assistant shows what each one cost.</p>
     <div class="label">Provider</div>
@@ -54,6 +59,10 @@ export function openSettings() {
   openModal({
     title: 'Settings', html, narrow: false,
     onOpen: (box) => {
+      const showPane = (p) => { box.querySelectorAll('.set-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === p)); box.querySelectorAll('.set-pane').forEach((x) => { x.style.display = x.dataset.p === p ? '' : 'none'; }); };
+      box.querySelectorAll('.set-tabs button').forEach((b) => { b.onclick = () => showPane(b.dataset.t); });
+      showPane(pane);
+      renderPlugins(box.querySelector('#setPlugins'));
       const provEl = box.querySelector('#setProv'), modelEl = box.querySelector('#setModel'), keyEl = box.querySelector('#setKey');
       const customBox = box.querySelector('#setCustomBox'), customEl = box.querySelector('#setCustom'), note = box.querySelector('#setModelNote');
       const markHave = () => box.querySelectorAll('.have').forEach((h) => { h.textContent = st.keys[h.dataset.k] ? ' · key set' : ''; });
@@ -94,7 +103,33 @@ export function openSettings() {
   });
 }
 
+// ---------------------------------------------------------------- Plugins pane
+function renderPlugins(el) {
+  if (!el) return;
+  if (!pluginHost) { el.innerHTML = '<p class="hint">No plugin support in this build.</p>'; return; }
+  const list = pluginHost.list();
+  const KIND = { machine: 'machine', process: 'process', analysis: 'analysis' };
+  el.innerHTML = `<p class="hint" style="margin-top:0;">Plugins are modules with a tab of their own, for one machine or one application — e.g. the JEOL JBX-9500FS module. Built-in plugins come with this page; others are single <code>.ebw-plugin.js</code> files. A plugin's settings are saved in the project file, and kept even when the plugin is switched off or missing.</p>
+    <table class="keytab set-plug">${list.length ? list.map((p) => `<tr>
+      <td><label class="check" style="margin:0;"><input type="checkbox" data-plug="${esc(p.id)}" ${p.enabled ? 'checked' : ''} ${p.error && !p.enabled ? '' : p.error ? 'disabled' : ''}> <b>${esc(p.name)}</b></label>
+        <div class="hint">${esc(p.description)}${p.error ? `<br><span style="color:#b91c1c">✗ ${esc(p.error)}</span>` : ''}</div></td>
+      <td class="hint" style="white-space:nowrap;">${p.kind ? `<span class="plug-kind ${esc(p.kind)}">${esc(KIND[p.kind] || p.kind)}</span>` : ''} ${esc(p.version)}<br>${esc(p.origin)}</td>
+      <td>${/^file /.test(p.origin) ? `<button class="btn small" data-forget="${esc(p.id)}" title="Remove it from this browser">Remove</button>` : ''}</td></tr>`).join('') : '<tr><td class="hint">No plugins.</td></tr>'}</table>
+    <div class="row" style="margin-top:10px;"><button class="btn" id="setPlugLoad" type="button">Load plugin file…</button><span class="hint">Only load plugins from people you trust: a plugin runs with full access to this page and your project.</span></div>
+    <p class="hint">Switching a plugin off hides its tab in this browser. <b>Pro:</b> plugin files in the <code>plugins</code> folder beside <code>EBL Workbench.html</code> are loaded at every start.</p>`;
+  el.querySelectorAll('[data-plug]').forEach((c) => { c.onchange = () => { pluginHost.setEnabled(c.dataset.plug, c.checked); renderPlugins(el); }; });
+  el.querySelectorAll('[data-forget]').forEach((b) => { b.onclick = () => { pluginHost.forget(b.dataset.forget); renderPlugins(el); }; });
+  el.querySelector('#setPlugLoad').onclick = () => pickFile('.js,text/javascript', (text, name) => {
+    const r = pluginHost.loadCode(text, name);
+    toast(r.ok ? `Plugin ${r.id} loaded.${r.warning ? ' ' + r.warning : ''}` : `Not loaded: ${r.error}`, 5000);
+    renderPlugins(el);
+  });
+}
+
 export const SETTINGS_CSS = `
+.set-plug td { vertical-align:top; }
+.plug-kind { display:inline-block; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; border-radius:5px; padding:0 6px; background:#e5e7eb; color:#374151; }
+.plug-kind.machine { background:#f59e0b; color:#1b1203; }
 .set-tabs { display:flex; gap:4px; border-bottom:1px solid #e5e7eb; margin:-4px 0 12px; }
 .set-tabs button { border:0; background:none; padding:6px 12px; font:inherit; font-size:13px; color:#555; border-bottom:2px solid transparent; cursor:pointer; }
 .set-tabs button.on { color:#111; border-bottom-color:#111; font-weight:600; }
@@ -106,7 +141,7 @@ export const SETTINGS_CSS = `
 
 export function installSettings() {
   const b = document.createElement('button');
-  b.className = 'btn small'; b.id = 'btnSettings'; b.title = 'Settings: the AI assistant (provider, model, API key)'; b.textContent = '⚙'; b.setAttribute('aria-label', 'Settings'); b.style.fontSize = '15px'; b.style.lineHeight = '1';
+  b.className = 'btn small'; b.id = 'btnSettings'; b.title = 'Settings: the AI assistant (provider, model, API key) and plugins'; b.textContent = '⚙'; b.setAttribute('aria-label', 'Settings'); b.style.fontSize = '15px'; b.style.lineHeight = '1';
   $('btnDemo').after(b);
   b.onclick = () => openSettings();
   const css = document.createElement('style'); css.textContent = SETTINGS_CSS; document.head.appendChild(css);

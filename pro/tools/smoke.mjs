@@ -34,6 +34,8 @@ try {
   for (let k = 0; k < 60 && !hello; k++) { await sleep(250); try { hello = await (await fetch(BASE + '/api/ebw/hello')).json(); } catch { /* not up yet */ } }
   check('the backend answers, with its native core', !!(hello && hello.core && ['srRows', 'pecSolve', 'kohEtch', 'mcBatches'].every((t) => hello.core.supports.includes(t))), hello ? JSON.stringify(hello.core) : log.slice(0, 400));
   if (!hello || !hello.core) throw new Error('no core: ' + log.slice(0, 600));
+  const plugins = await (await fetch(BASE + '/api/ebw/plugins')).json().catch(() => null);
+  check('the backend lists the plugins folder', !!(plugins && Array.isArray(plugins.files)), JSON.stringify(plugins));
   const e = await core('echo', { n: 3, data: new Float64Array([1, 2, 3.5]) });
   check('a binary round trip', e.data.length === 3 && e.data[2] === 1 && e.sumIn === 6.5, JSON.stringify({ n: e.data.length, sumIn: e.sumIn }));
 

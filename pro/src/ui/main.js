@@ -1,22 +1,23 @@
 // EBL Workbench — app shell: tabs, project files, autosave.
 // Tabs not built yet say what they will hold.
 
-import { $, esc, initTips, toast, download, pickFile, store, openModal, readFile, busyStep, busyDone, BIG_FILE } from './dom.js';
+import { $, esc, initTips, toast, download, pickFile, store, openModal, readFile, busyStep, busyDone, BIG_FILE, numField, readNum } from './dom.js';
 import { createLayoutEditor } from './layout/editor.js';
 import { demoProject, makeProject, projectFromJSON, projectToJSON } from '../core/project.js';
 import { createPsfTab } from './psf/psftab.js';
 import { createExposureTab } from './exposure/exposuretab.js';
 import { createFabTab } from './fab/fabtab.js';
-import { createJeolTab, JEOL_CSS } from './jeol/jeoltab.js';
+import { createPluginHost, installGlobalRegistry } from '../plugins/host.js';
+import BUILTIN_PLUGINS from 'ebw:builtin-plugins';   // source/plugins.json, resolved by build.js
 import { createAnalysisTab, ANALYSIS_CSS } from './analysis/analysistab.js';
 import { createResistsTab, RESISTS_CSS } from './resists/resiststab.js';
 import { applyCorrection, clearCorrection } from '../core/pec/pershape.js';
 import { installShortcutCard } from './shortcuts.js';
 import { installGdsIO } from './gdsio.js';
-import { installTutorials } from './tutorials.js';
+import { installTutorials, addTutorials } from './tutorials.js';
 import { BACKEND, nativeCore } from './native.js';
 import { localBackend } from './local.js';
-import { installSettings } from './settings.js';
+import { installSettings, setPluginHost } from './settings.js';
 import { installAssistant } from './ai/assistant.js';
 import { installFabAssistant } from './ai/fabassistant.js';
 
@@ -53,7 +54,7 @@ function showTab(t) {
   if (t === 'resists') resistsTab.show();
   if (t === 'exposure') exposureTab.show();
   if (t === 'fab') fabTab.show();
-  if (t === 'jeol') jeolTab.show();
+  app.plugins?.show(t);
   if (t === 'analysis') analysisTab.show();
 }
 app.showTab = showTab;
@@ -118,7 +119,7 @@ function applySession(s) {
 function setProject(p, name, { fit = true } = {}) {
   app.project = { library: p.library, psf: p.psf, view: p.view ?? null, settings: p.settings ?? {}, fab: p.fab ?? null, writing: p.writing ?? null };
   fabTab?.reset();
-  jeolTab?.reset();
+  app.plugins?.resetAll();
   analysisTab?.reset();
   exposureTab?.reset();
   app.fileName = name;
@@ -208,12 +209,21 @@ const exposureTab = createExposureTab(app);
 app.exposure = exposureTab.client;
 const fabTab = createFabTab(app);
 const fabAi = installFabAssistant(app, fabTab);   // ✦ a process written in words, at the top of the flow column
-{ const css = document.createElement('style'); css.textContent = JEOL_CSS; document.head.appendChild(css); }
-const jeolTab = createJeolTab(app);             // machine-specific module (amber tab)
+// plugins (machine- and application-specific modules, DESIGN §12): the built-in ones, then any kept in
+// this browser; each mounts its own tab. The Pro backend's plugins/ folder is read once it answers.
+const plugins = createPluginHost(app, Object.freeze({ $, esc, toast, download, pickFile, openModal, numField, readNum }));
+app.plugins = plugins;
+setPluginHost(plugins);
+for (const def of BUILTIN_PLUGINS) plugins.register(def, 'built in');
+installGlobalRegistry(plugins);
+plugins.loadKept();
+plugins.mountAll();
+addTutorials(plugins.tutorials());
 { const css = document.createElement('style'); css.textContent = ANALYSIS_CSS; document.head.appendChild(css); }
-const analysisTab = createAnalysisTab(app, { psfTab, jeolTab });
+const analysisTab = createAnalysisTab(app, { psfTab, plugins });
 installShortcutCard(app);                       // hold K: shortcuts of the tab in use
 const tutorials = installTutorials();            // green T beside each tab: that module's video tutorials
+plugins.onChange(() => { addTutorials(plugins.tutorials()); tutorials.refresh(); });
 // served by the Pro backend: say so in the title bar (and how many threads its native core has)
 localBackend().then((h) => {
   if (!h) return;
@@ -223,8 +233,9 @@ localBackend().then((h) => {
     brand.insertAdjacentHTML('beforeend', ` <span class="pro" title="${h.core ? `Native core ${esc(String(h.core.version))}: Monte Carlo, short range, solve and KOH in C++ on ${h.core.threads} threads.` : 'The Pro backend runs the fractured correction; no native core was found, so it runs in JavaScript.'} The computer's memory (${h.memGB} GB) is available to the correction." style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:6px;background:#c0122b;color:#fff;font-size:11px;font-weight:700;letter-spacing:.04em;vertical-align:middle;">PRO${h.core ? ` · ${h.core.threads} threads` : ''}</span>`);
   }
   document.title = 'EBL Workbench Pro';
+  plugins.loadFromFolder().then((n) => { if (n) toast(`${n} plugin${n > 1 ? 's' : ''} loaded from the plugins folder.`); });
 }).catch(() => {});
-window.__workbench = { app, editor, assistant, fabAi, psfTab, resistsTab, exposureTab, fabTab, jeolTab, analysisTab, tutorials, BUILD, backend: BACKEND, native: nativeCore,     // inspection hook
+window.__workbench = { app, editor, assistant, fabAi, psfTab, resistsTab, exposureTab, fabTab, plugins, get jeolTab() { return plugins.instance('jeol9500'); }, analysisTab, tutorials, BUILD, backend: BACKEND, native: nativeCore,     // inspection hook
   saveText: () => snapshot(true), openText: (text, name) => setProject(projectFromJSON(text), name) };
 // session-only changes (views, cut-line, 3D settings) do not trigger an autosave: save on leaving
 const saveNow = () => { try { store.set(AUTOSAVE_KEY, JSON.stringify({ name: app.fileName, json: snapshot(false) })); } catch { /* storage full or blocked */ } };

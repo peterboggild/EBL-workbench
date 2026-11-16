@@ -8,7 +8,9 @@ import { launch } from './cdp.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { TUTORIALS, tutorialsFor } from '../src/ui/tutorials.js';
+import { TUTORIALS, tutorialsFor, addTutorials } from '../src/ui/tutorials.js';
+import JEOL_PLUGIN from '../plugins/jeol9500/plugin.js';
+addTutorials(JEOL_PLUGIN.tutorials.map((t) => ({ ...t, module: JEOL_PLUGIN.tab.id })));   // as the page's plugin host does
 
 const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'out');
 mkdirSync(OUT, { recursive: true });

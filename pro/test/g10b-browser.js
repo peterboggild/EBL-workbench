@@ -71,7 +71,7 @@ try {
   await page.clickEl('#anToSize');
   const sel0 = await ev(`(() => { const s = ${S}, p = s.probes[0]; return __workbench.analysisTab._test.probeNumbers(p, s, __workbench.analysisTab._test.threshold(), s.baseDose).per.w.win.toSize; })()`);
   check('"Dose to size" sets the dose to the selected probe\'s', Math.abs((await ev(`${S}.baseDose`)) / sel0 - 1) < 1e-3, `${await ev(`${S}.baseDose`)} vs ${sel0.toFixed(1)}`);
-  await page.clickEl('#anToJeol');
+  await page.clickEl('#anDoseTargets [data-dose-target]');
   check('"Use in JEOL tab" sets RESIST there', Math.abs((await ev(`__workbench.app.project.settings.jeol.baseDose`)) / sel0 - 1) < 1e-3);
 
   section('Calibration from typed widths');

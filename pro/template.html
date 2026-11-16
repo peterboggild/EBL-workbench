@@ -21,6 +21,13 @@
   .tabs button { background:transparent; color:#bbb; border:0; padding:7px 14px; border-radius:8px; cursor:pointer; }
   .tabs button:hover { background:#222; color:#fff; }
   .tabs button.active { background:#fff; color:#111; font-weight:600; }
+  /* machine-specific modules (plugins of kind 'machine'): amber, after the general tabs */
+  .tabs button.machine { color:#f6b44f; }
+  .tabs button.machine:hover { background:#3a2a10; color:#ffd28a; }
+  .tabs button.machine.active { background:#f59e0b; color:#1b1203; }
+  .machine-banner { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 12px; padding:8px 12px; border-radius:10px;
+    background:linear-gradient(90deg,#fff4e0,#fffaf2); border:1px solid #f3c27a; color:#7a4a00; font-size:13px; }
+  .machine-chip { font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; background:#f59e0b; color:#1b1203; border-radius:6px; padding:1px 7px; }
   .filebar { margin-left:auto; display:flex; gap:6px; align-items:center; }
   .filebar .btn { background:#222; color:#eee; border-color:#333; }
   .filebar .btn:hover { background:#333; }
@@ -211,7 +218,6 @@
     <button data-tab="exposure">Exposure</button>
     <button data-tab="fab">Fab Studio</button>
     <button data-tab="analysis">Analysis</button>
-    <button data-tab="jeol" class="machine" title="Machine-specific module: plan a write on the JEOL JBX-9500FS at DTU Nanolab — write time, dose ranks, job files">JEOL 9500</button>
   </nav>
   <span class="kbdhint" title="Hold the K key for the shortcuts of the tab in use">hold <kbd>K</kbd> for shortcuts</span>
   <div class="filebar">
@@ -385,7 +391,6 @@
 <section class="tab" id="tab-resists"></section>
 <section class="tab" id="tab-exposure"></section>
 <section class="tab" id="tab-fab"></section>
-<section class="tab" id="tab-jeol"></section>
 <section class="tab" id="tab-analysis"></section>
 </main>
 

@@ -30,7 +30,7 @@ const pct = (v) => `${v >= 0 ? '+' : ''}${(100 * v).toFixed(1)} %`;
 
 export const ANALYSIS_DEFAULTS = { probes: [], resist: 'PMMA', D100: null, gamma: null, baseDose: null, tol: 10, showUncorrected: true, kept: true, measured: {}, selected: null, field: 'delivered' };
 
-export function createAnalysisTab(app, { psfTab, jeolTab } = {}) {
+export function createAnalysisTab(app, { psfTab, plugins } = {}) {
   const root = $('tab-analysis');
   const S = () => {
     app.project.settings ??= {};
@@ -126,7 +126,7 @@ export function createAnalysisTab(app, { psfTab, jeolTab } = {}) {
           <div><div class="label">Dose (µC/cm²)</div><input class="field" id="anDose" type="number" min="1" step="10"></div>
         </div>
         <input type="range" id="anDoseSlider" min="0" max="1000" style="width:100%;margin-top:6px;">
-        <div class="row" style="margin-top:4px;"><button class="btn small" id="anToSize">Dose to size (selected)</button><button class="btn small" id="anBest">Best common dose</button><button class="btn small" id="anToJeol" title="RESIST in the JEOL tab">Use in JEOL tab</button></div>
+        <div class="row" style="margin-top:4px;"><button class="btn small" id="anToSize">Dose to size (selected)</button><button class="btn small" id="anBest">Best common dose</button><span id="anDoseTargets" style="display:contents;"></span></div>
       </div>
       <div class="panel">
         <div class="section-title">Compare <span class="q" data-tip="<b>As written</b> — the pattern as the beam will write it: the fractured writing data if in use, otherwise the shapes at their (corrected) writing doses.<br><b>Without correction</b> — every shape at its design dose: what the proximity effect does on its own.<br><b>Kept PSFs</b> — the curves kept with <i>Keep curve</i> in the PSF tab (another energy, a Monte Carlo, a BEAMER PSF…), on the same pattern.">?</span></div>
@@ -654,11 +654,16 @@ export function createAnalysisTab(app, { psfTab, jeolTab } = {}) {
     s.baseDose = +Math.sqrt(cw.lo * cw.hi).toPrecision(4); app.markDirty(); render();
     toast(`The middle (in log dose) of the shared window: ${fmtD(s.baseDose)} µC/cm².`);
   };
-  $('anToJeol').onclick = () => {
-    const s = S(), B = s.baseDose ?? app.nominalDose();
-    app.project.settings.jeol ??= {}; app.project.settings.jeol.baseDose = +B.toPrecision(4); app.markDirty();
-    toast(`RESIST in the JEOL tab set to ${fmtD(B)} µC/cm² (the absolute dose of the nominal).`);
+  // machine plugins can take the calibrated dose (e.g. RESIST in the JEOL tab): one button each
+  const doseTargets = () => {
+    const list = plugins ? plugins.doseTargets() : [];
+    $('anDoseTargets').innerHTML = list.map((t, i) => `<button class="btn small" data-dose-target="${i}" title="${esc(t.title || '')}">${esc(t.label)}</button>`).join('');
+    for (const b of $('anDoseTargets').querySelectorAll('[data-dose-target]')) b.onclick = () => {
+      const t = list[+b.dataset.doseTarget], s = S(), B = s.baseDose ?? app.nominalDose();
+      try { toast(t.run(B) || `${t.label}: ${fmtD(B)} µC/cm².`); } catch (e) { toast(`${t.label} failed: ${e.message}`); }
+    };
   };
+  doseTargets(); plugins?.onChange(doseTargets);
   $('anMeas').oninput = () => { const p = sel(); if (!p) return; S().measured[p.id] = $('anMeas').value; app.markDirty(); render(); };
 
   // ---------------------------------------------------------------- calibration

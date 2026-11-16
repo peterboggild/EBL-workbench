@@ -6,6 +6,8 @@
 //
 //   node build.js                       → ../EBL Workbench.html
 //   node build.js out1.html out2.html   → those files instead
+//   --plugins=a,b | --plugins=none      → these built-in plugins instead of plugins.json's list
+//   node build.js --plugin <id> [out]   → a stand-alone plugin file (default ../dist/plugins/<id>.ebw-plugin.js)
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -24,7 +26,39 @@ const require = createRequire(path.join(MODULES[0], 'noop.js'));
 const esbuild = require('esbuild');
 
 const minify = !process.argv.includes('--dev');
-const outs = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+const argv = process.argv.slice(2);
+const pi = argv.indexOf('--plugin');
+// ---- plugins (DESIGN §12): the built-in list, bundled through a virtual module 'ebw:builtin-plugins'
+const pluginDir = (id) => path.join(here, 'plugins', id);
+const fwd = (p) => p.split(path.sep).join('/');
+const listArg = argv.find((a) => a.startsWith('--plugins='));
+const BUILTIN = listArg ? (listArg.slice(10) === 'none' ? [] : listArg.slice(10).split(',').filter(Boolean)) : JSON.parse(fs.readFileSync(path.join(here, 'plugins.json'), 'utf8')).builtin;
+for (const id of BUILTIN) if (!fs.existsSync(path.join(pluginDir(id), 'plugin.js'))) { console.error(`plugin ${id}: no ${path.join(pluginDir(id), 'plugin.js')}`); process.exit(1); }
+const builtinPlugins = {
+  name: 'ebw-builtin-plugins',
+  setup(b) {
+    b.onResolve({ filter: /^ebw:builtin-plugins$/ }, () => ({ path: 'builtin-plugins', namespace: 'ebw' }));
+    b.onLoad({ filter: /.*/, namespace: 'ebw' }, () => ({
+      contents: BUILTIN.map((id, i) => `import p${i} from ${JSON.stringify(fwd(path.join(pluginDir(id), 'plugin.js')))};`).join('\n') + `\nexport default [${BUILTIN.map((_, i) => 'p' + i).join(', ')}];`,
+      resolveDir: here, loader: 'js',
+    }));
+  },
+};
+if (pi >= 0) {
+  // a stand-alone plugin file: one IIFE that registers itself with the Workbench it is loaded into
+  const id = argv[pi + 1], out = argv[pi + 2] && !argv[pi + 2].startsWith('--') ? argv[pi + 2] : path.join(here, '..', 'dist', 'plugins', `${id}.ebw-plugin.js`);
+  if (!id || !fs.existsSync(path.join(pluginDir(id), 'plugin.js'))) { console.error(`usage: node build.js --plugin <id>  (one of: ${fs.readdirSync(path.join(here, 'plugins')).join(', ')})`); process.exit(1); }
+  const r = esbuild.buildSync({
+    stdin: { contents: `import def from ${JSON.stringify(fwd(path.join(pluginDir(id), 'plugin.js')))};\n(globalThis.EBLWorkbench ? globalThis.EBLWorkbench.registerPlugin(def) : (globalThis.EBLWorkbenchPlugins = globalThis.EBLWorkbenchPlugins || []).push(def));`, resolveDir: here, loader: 'js' },
+    bundle: true, format: 'iife', minify, target: ['es2020'], legalComments: 'none', nodePaths: MODULES, write: false, logLevel: 'warning',
+    banner: { js: `/* EBL Workbench plugin ${id} — built ${new Date().toISOString().slice(0, 16).replace('T', ' ')}. Load it in EBL Workbench: Settings → Plugins → Load plugin file…, or (Pro) put it in the plugins folder. */` },
+  });
+  fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
+  fs.writeFileSync(out, r.outputFiles[0].text);
+  console.log('wrote', path.resolve(out), (r.outputFiles[0].text.length / 1024).toFixed(0) + ' KB');
+  process.exit(0);
+}
+const outs = argv.filter((a) => !a.startsWith('--'));
 // --dsw=<path>: the same bundle built for the DSW plugin (native core first, workers as
 // fallback; EBL Workbench/DSW-PLUGIN-PLAN.md). Built in the same run, with the same stamp.
 const dswOuts = process.argv.slice(2).filter((a) => a.startsWith('--dsw=')).map((a) => a.slice(6));
@@ -44,11 +78,11 @@ const mcWorker = esbuild.buildSync({
   nodePaths: MODULES, write: false, logLevel: 'warning',
 });
 const tpl = fs.readFileSync(path.join(here, 'template.html'), 'utf8');
-function page(backend) {
-  const result = esbuild.buildSync({
+async function page(backend) {
+  const result = await esbuild.build({
     entryPoints: [path.join(here, 'src/ui/main.js')],
     bundle: true, format: 'iife', minify, target: ['es2020'], legalComments: 'none',
-    nodePaths: MODULES, write: false, logLevel: 'warning',
+    nodePaths: MODULES, write: false, logLevel: 'warning', plugins: [builtinPlugins],
     define: {
       __BUILD_DATE__: JSON.stringify(STAMP),
       __BACKEND__: JSON.stringify(backend),
@@ -62,7 +96,7 @@ function page(backend) {
 }
 for (const [list, backend] of [[outs, 'html'], [dswOuts, 'dsw']]) {
   if (!list.length) continue;
-  const html = page(backend);
+  const html = await page(backend);
   for (const o of list) {
     fs.mkdirSync(path.dirname(path.resolve(o)), { recursive: true });
     fs.writeFileSync(o, html);

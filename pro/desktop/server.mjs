@@ -11,6 +11,7 @@
 //   GET  /api/ebw/hello      {app, version, cores, helpers, memGB, maxPoints, core: {version, supports, threads} | null}
 //   POST /api/ebw/core       body: wire {type, payload} → wire {ok, result} | {ok: false, error}  (the page's core)
 //   POST /api/ebw/fracture   body: wire {project, opts}; response: a stream of records
+//   GET  /api/ebw/plugins    {files: ['plugins/<name>.js', …]}  the plugin files beside the page (DESIGN §12)
 //                            [u8 kind][u32 length][bytes]: 1 progress (JSON), 2 result (wire), 3 error (JSON)
 //                            closing the request cancels the run
 import http from 'node:http';
@@ -24,7 +25,7 @@ import { startCore, coreAvailable } from './core.mjs';
 import { encodeWire, decodeWire } from '../src/core/wire.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(here, '..', '..');                 // the EBL Workbench folder
+const ROOT = process.env.EBW_ROOT ? path.resolve(process.env.EBW_ROOT) : path.resolve(here, '..', '..');   // the folder of the page (EBW_ROOT: tests)
 const PAGE = 'EBL Workbench.html';
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : d; };
 const PORT = +(arg('--port', process.env.EBW_PORT || 8095));
@@ -143,6 +144,15 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     const core = pageCore && pageCore.alive ? { version: pageCore.version, supports: [...pageCore.supports], threads: pageCore.limits.threads, calls: coreCalls, pid: pageCore.pid } : null;
     res.end(JSON.stringify({ app: 'ebw-desktop', version: VERSION, cores: CORES, helpers: HELPERS, memGB: +(MEM / 2 ** 30).toFixed(1), maxPoints: MAX_POINTS, running, core }));
+    return;
+  }
+  if (p === '/api/ebw/plugins') {
+    // every *.js in the plugins folder beside the page; the page loads and registers each (src/plugins/host.js)
+    const dir = path.join(ROOT, 'plugins');
+    let files = [];
+    try { files = fs.readdirSync(dir).filter((f) => /\.js$/i.test(f) && fs.statSync(path.join(dir, f)).isFile()).sort().map((f) => 'plugins/' + f); } catch { /* no plugins folder */ }
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ files }));
     return;
   }
   if (p === '/api/ebw/fracture' && req.method === 'POST') { fracture(req, res); return; }
