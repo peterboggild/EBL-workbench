@@ -19,6 +19,7 @@ foreach ($f in 'package.json', 'build.js', 'template.html', 'DESIGN.md', 'README
 if (Test-Path "$pro\plugins") { Get-ChildItem "$pro\plugins" -Recurse -File | Remove-Item -Force }
 New-Item -ItemType Directory -Force "$pro\plugins" | Out-Null
 Copy-Item "$src\plugins\*" "$pro\plugins\" -Recurse -Force
+Get-ChildItem "$pro\plugins" -Directory -Recurse | Where-Object { $_.Name -in 'out', 'node_modules' } | Remove-Item -Recurse -Force   # run outputs
 # tests and dev tools; test\out and test\usertest hold run outputs and are not copied
 Get-ChildItem "$src\test" | Where-Object { $_.Name -notin 'out', 'usertest' } | Copy-Item -Destination "$pro\test\" -Recurse -Force
 Get-ChildItem "$src\tools" | Where-Object { $_.Name -ne 'pro-package' } | Copy-Item -Destination "$pro\tools\" -Recurse -Force

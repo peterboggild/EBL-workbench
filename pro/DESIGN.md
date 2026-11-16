@@ -1798,3 +1798,8 @@ its engine's own interface.
 - **Trust:** a plugin runs with full access to the page; the dialog says so. Only load trusted files.
 - **Gates:** G13 (22 checks: built-in JEOL, on/off, a page without plugins, a hand-loaded file,
   project data surviving, the Pro folder); G8/G9/G9B/G10B updated to the plugin.
+- **graphene-fet** (2026-11-16): the Graphene FET transport lab, one source for two homes — the
+  stand-alone `Graphene FET.html` and a Transport tab (kind analysis). Its own build.js writes both. In
+  the tab the app runs in a shadow root (no id or style clashes) and takes the device from Fab Studio
+  through `host.fabSnapshot()` (the voxel grid itself, flow, recipe, version); a changed Fab flow is
+  announced with ↻, not redone. Not built in by default (plugins.json); gate G14 (14 checks).

@@ -1271,7 +1271,15 @@ export function createFabTab(app) {
     if (o.view === '3d' || o.view === 'cross') setView(o.view);
     renderFlow();
   }
-  return { show, reset, engine: eng, state: st, getSession, setSession,
+  // the device as it stands, for plugins (Graphene FET): the voxel grid (a copy, unless peek), the flow
+  // with each step's outcome, the recipe, and a version that changes with every edit
+  function snapshot({ peek = false } = {}) {
+    const s = eng.state;
+    const state = peek ? { ...s, grid: s.grid ? [] : null } : { ...s, grid: s.grid ? s.grid.map((g) => new Uint8Array(g)) : null, resistStates: [] };
+    if (peek && s.grid) state.grid.length = s.grid.length;
+    return { state, flow: st.flow.map((x) => ({ type: x.type, params: x.params, ok: x.ok !== false, error: x.error || null, msg: x.msg || '' })), recipe: recipeData(), name: activeFlow().name, version: s.version };
+  }
+  return { show, reset, engine: eng, state: st, snapshot, getSession, setSession,
     words: { context: wordsContext, preview: previewWords, keep: keepWords, discard: discardWords, previewing: () => st.wordsPreview?.mode || null },
     _test: { runStep, replayAll, loadRecipe, buildFromForm, readParams, describeSample, openFlow, fabStore } };
 }

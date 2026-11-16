@@ -19,6 +19,8 @@
 //   tutorials   optional [{ id, title, blurb, warn }] → videos tutorial/videos/<id>.mp4
 //   doseTargets optional [{ label, title, apply(host, doseUCcm2) → message }]  offered by the Analysis tab
 //   mount(host, root) → { show(), reset(), ... }   builds the tab inside root (a <section>)
+// Host API: project() library() writing() data() version() nominalDose() isActive() markDirty() showTab()
+//   exportGds() fabSnapshot({peek}) and ui {$, esc, toast, download, pickFile, openModal, numField, readNum}
 
 export const PLUGIN_API = 1;
 const DISABLED_KEY = 'ebw-plugins-disabled';
@@ -51,6 +53,8 @@ export function createPluginHost(app, ui) {
       showTab: (id) => app.showTab(id),
       // actions of the Workbench a plugin may trigger
       exportGds: () => document.getElementById('btnExportGds')?.click(),
+      // Fab Studio's device: {state (voxel grid), flow, recipe, name, version}; {peek: true} skips copying the grid
+      fabSnapshot: (o) => app.fabSnapshot?.(o) ?? null,
       // the Workbench's UI kit, so a plugin looks like the rest
       ui,
     });

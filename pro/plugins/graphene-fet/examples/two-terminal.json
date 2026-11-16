@@ -1,0 +1,144 @@
+{
+  "substrate": {
+    "si": 200,
+    "ox": 0,
+    "poly": 0,
+    "met": 0,
+    "nmLat": 20,
+    "nmVert": 2,
+    "w": 2000,
+    "d": 2000,
+    "wfW": 2000,
+    "wfD": 2000,
+    "headroom": 300,
+    "wafer": {
+      "surface": "100",
+      "flat": "110",
+      "rot": 0
+    },
+    "azimuth": 0
+  },
+  "sample": {
+    "source": "free",
+    "mode": "3d",
+    "budgetIdx": 1
+  },
+  "steps": [
+    {
+      "type": "deposit",
+      "params": {
+        "material": "SIO2",
+        "thickness": 90,
+        "method": "directional"
+      }
+    },
+    {
+      "type": "transfer_2d",
+      "params": {
+        "material": "GRAPHENE",
+        "flakeSize": 1600,
+        "layerThick": 1
+      }
+    },
+    {
+      "type": "spinresist",
+      "params": {
+        "thickness": 200,
+        "type": "positive",
+        "resist": "PMMA",
+        "dose": 500,
+        "contrast": 5.06,
+        "soft": 0.75,
+        "D100": 251,
+        "darkErosion": 0.5,
+        "sidewall": 90,
+        "scum": 2,
+        "clearFrac": 0.5,
+        "devTime": 60,
+        "calDeveloper": "MIBK_IPA",
+        "calTimeS": 60,
+        "calTempC": 21,
+        "lib": "PMMA",
+        "curveId": "model",
+        "calThicknessNm": 100,
+        "calKV": 100,
+        "extras": {},
+        "calExtras": {}
+      }
+    },
+    {
+      "type": "expose",
+      "params": {
+        "source": "custom",
+        "pattern": "custom",
+        "dose": 400,
+        "maskShapes": [
+          {
+            "type": "rect",
+            "xNm": 150,
+            "yNm": 200,
+            "wNm": 400,
+            "hNm": 1600,
+            "dose": 400
+          },
+          {
+            "type": "rect",
+            "xNm": 1450,
+            "yNm": 200,
+            "wNm": 400,
+            "hNm": 1600,
+            "dose": 400
+          }
+        ]
+      }
+    },
+    {
+      "type": "develop",
+      "params": {
+        "targetResist": "PMMA",
+        "developer": "MIBK_IPA",
+        "devTime": 60,
+        "tempC": 21,
+        "kV": 30,
+        "sidewall": 90,
+        "contrast": 5.06,
+        "darkErosion": 0.5,
+        "clearFrac": 0.5,
+        "D100": 95.103,
+        "scum": 2,
+        "soft": 0.75,
+        "developerCompatible": true,
+        "calibration": {
+          "outside": true,
+          "text": "a 200 nm film instead of 100 nm; exposed at 30 kV instead of 100 kV"
+        },
+        "move": {
+          "regime": "window",
+          "text": "the resist library's model moves the curve: D₁₀₀ × 0.38, γ × 1.00, ±17 % — inside the process window",
+          "factor": 0.37889832980790744,
+          "pm": 17
+        }
+      }
+    },
+    {
+      "type": "deposit",
+      "params": {
+        "material": "CR",
+        "thickness": 5,
+        "method": "directional"
+      }
+    },
+    {
+      "type": "deposit",
+      "params": {
+        "material": "AU",
+        "thickness": 80,
+        "method": "directional"
+      }
+    },
+    {
+      "type": "strip",
+      "params": {}
+    }
+  ]
+}

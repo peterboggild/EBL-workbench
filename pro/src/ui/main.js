@@ -208,6 +208,7 @@ app.resists = resistsTab;
 const exposureTab = createExposureTab(app);
 app.exposure = exposureTab.client;
 const fabTab = createFabTab(app);
+app.fabSnapshot = (o) => fabTab.snapshot(o);   // for plugins (Graphene FET's Transport tab)
 const fabAi = installFabAssistant(app, fabTab);   // ✦ a process written in words, at the top of the flow column
 // plugins (machine- and application-specific modules, DESIGN §12): the built-in ones, then any kept in
 // this browser; each mounts its own tab. The Pro backend's plugins/ folder is read once it answers.
