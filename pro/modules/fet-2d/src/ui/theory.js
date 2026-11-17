@@ -113,17 +113,20 @@ function figDevice(chName) {
   'The channel from above. Its length L is the distance between the contacts, its width W the size across the current. Here L/W = 5: the current crosses five squares in a row, so the resistance is five times the sheet resistance.');
 }
 function figChain(chName) {
-  const y = 62, res = (x, w, label, col) => `<rect x="${x}" y="${y - 14}" width="${w}" height="28" fill="${col}" stroke="${INK}" rx="3"/>${txt(x + w / 2, y + 5, label, 'text-anchor="middle"')}`;
-  const sb = (s) => `<tspan dy="3" font-size="10">${s}</tspan><tspan dy="-3"> </tspan>`;
-  return svg(620, 172, `<line x1="40" x2="580" y1="${y}" y2="${y}" stroke="${INK}"/>
+  const y = 58, sb = (s) => `<tspan dy="3" font-size="10">${s}</tspan><tspan dy="-3"> </tspan>`;
+  const box = (x, yy, w, h, label, col) => `<rect x="${x}" y="${yy}" width="${w}" height="${h}" fill="${col}" stroke="${INK}" rx="3"/>${txt(x + w / 2, yy + h / 2 + 5, label, 'text-anchor="middle"')}`;
+  const tap = (x, name, col) => `<path d="M${x} ${y + 14}V${y + 32}M${x} ${y + 56}V${y + 74}" stroke="#374151" stroke-width="1.4"/>${box(x - 24, y + 32, 48, 24, `R${sb('c')}`, '#fff')}
+    <circle cx="${x}" cy="${y + 86}" r="12" fill="${col}"/>${txt(x, y + 90, name, 'text-anchor="middle" fill="#fff" font-size="11" font-weight="700"')}`;
+  return svg(620, 215, `<line x1="40" x2="580" y1="${y}" y2="${y}" stroke="${INK}"/>
     <circle cx="40" cy="${y}" r="13" fill="${RED}"/>${txt(40, y + 5, 'S', 'text-anchor="middle" fill="#fff" font-weight="700"')}<circle cx="580" cy="${y}" r="13" fill="${BLUE}"/>${txt(580, y + 5, 'D', 'text-anchor="middle" fill="#fff" font-weight="700"')}
-    ${res(80, 80, `R${sb('c')}`, '#fde8d0')}${res(210, 200, `R${sb('channel')}= (L/W) / σ`, '#dbeafe')}${res(460, 80, `R${sb('c')}`, '#fde8d0')}
-    <path d="M250 ${y + 14}V${y + 50}M370 ${y + 14}V${y + 50}" stroke="#374151" stroke-width="1.4"/>
-    <circle cx="250" cy="${y + 62}" r="12" fill="#16a34a"/><circle cx="370" cy="${y + 62}" r="12" fill="#ea580c"/>${txt(250, y + 66, 'V1', 'text-anchor="middle" fill="#fff" font-size="11" font-weight="700"')}${txt(370, y + 66, 'V2', 'text-anchor="middle" fill="#fff" font-size="11" font-weight="700"')}
-    <path d="M262 ${y + 62}H358" stroke="#374151" stroke-dasharray="3 3"/>${txt(310, y + 57, 'voltmeter', 'text-anchor="middle" font-size="12" fill="#374151"')}
-    ${txt(310, y + 98, 'the voltmeter draws no current: nothing drops across its own contacts', 'text-anchor="middle" font-size="12" fill="#555"')}
-    ${txt(120, y - 26, 'contact', 'text-anchor="middle" font-size="12" fill="#555"')}${txt(310, y - 26, `the ${chName} between the contacts`, 'text-anchor="middle" font-size="12" fill="#555"')}${txt(500, y - 26, 'contact', 'text-anchor="middle" font-size="12" fill="#555"')}`,
-  'What the current meets between source and drain: a contact, the channel, another contact. A voltmeter between V1 and V2 reads the voltage along the channel alone.');
+    ${box(84, y - 12, 48, 24, `R${sb('c')}`, '#fde8d0')}${box(190, y - 14, 240, 28, `R${sb('channel')}= (L/W) / σ`, '#dbeafe')}${box(488, y - 12, 48, 24, `R${sb('c')}`, '#fde8d0')}
+    ${tap(250, 'V1', '#16a34a')}${tap(370, 'V2', '#ea580c')}
+    <path d="M262 ${y + 86}H358" stroke="#374151" stroke-dasharray="3 3"/>${txt(310, y + 81, 'voltmeter', 'text-anchor="middle" font-size="12" fill="#374151"')}
+    ${txt(108, y - 22, 'contact', 'text-anchor="middle" font-size="12" fill="#555"')}${txt(310, y - 24, `the ${chName} between the contacts`, 'text-anchor="middle" font-size="12" fill="#555"')}${txt(512, y - 22, 'contact', 'text-anchor="middle" font-size="12" fill="#555"')}
+    ${txt(408, y + 49, 'contacts of the voltmeter probes', 'font-size="12" fill="#555"')}
+    ${txt(310, y + 124, 'The current flowing through the voltmeter is extremely small;', 'text-anchor="middle" font-size="12.5" fill="#374151"')}
+    ${txt(310, y + 141, 'therefore there is a negligible voltage drop across its two contact resistances.', 'text-anchor="middle" font-size="12.5" fill="#374151"')}`,
+  'What the current meets between source and drain: a contact, the channel, another contact (coloured: they carry the full current). The voltmeter probes V1 and V2 have contact resistances too (white), but almost no current flows through them, so the voltmeter reads the voltage along the channel alone.');
 }
 
 // a simulation's place in the text (theorysims.js fills it): title, sliders, a line on what it shows
@@ -219,7 +222,7 @@ export function theoryHtml(d) {
   out.push(`${figChain(ch)}
     <p>The current has to get from the metal into the ${ch} and out again. Each contact adds a resistance ${Rc}, in series with the channel. What a source and a current meter on S and D see (a <b>two-probe</b> measurement) is</p>
     ${eq(R`R_\text{2p} = \frac{V_\text{SD}}{I} = \frac{1}{σ} \frac{L}{W} + 2 R_\text{c}`)}
-    <p>so the conductance comes out too low and the mobility read from its slope too small. Two more needles on separate electrodes fix it: a voltmeter draws no current, so no voltage drops across <i>its</i> contacts, and it reads the voltage ${m('V_{12}')} along the channel alone (<b>four-probe</b>):</p>
+    <p>so the conductance comes out too low and the mobility read from its slope too small. Two more needles on separate electrodes fix it: a voltmeter draws almost no current, so although its probes have contact resistances of their own, hardly any voltage drops across them, and it reads the voltage ${m('V_{12}')} along the channel alone (<b>four-probe</b>):</p>
     ${eq(R`R_\text{4p} = \frac{V_{12}}{I} = \frac{1}{σ} \frac{L_{12}}{W}`)}
     <p>${tmd ? `For MoS₂ this matters a great deal. A metal on a semiconductor forms a <b>Schottky barrier</b>, and its resistance is often larger than that of the channel. It also depends on the gate: the barrier thins as the MoS₂ under the metal fills with electrons, so ${Rc} falls as the transistor turns on.` : d.enc ? 'Here the top of the graphene is covered by hBN, so the metal can only touch its etched edge: a one-dimensional <b>edge contact</b>, whose resistance is inversely proportional to its length. In a narrow device like this one the two contacts easily outweigh the channel.' : 'For graphene the contact resistance is a few hundred ohms per contact when the interface is clean, more with resist residue under the metal. Near the Dirac point the channel dominates; far from it, where the channel conducts well, the contacts take over and the two-probe curve flattens.'} A contact can also simply be bad, or missing: comparing different pairs of electrodes tells.</p>`);
 
