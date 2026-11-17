@@ -150,7 +150,10 @@ function crossover(el) {
       label(cx, lx(1.1), ry(3.4), 'sum of the two', { size: 11, color: RED });
       const r = lmfp / L;
       cx.strokeStyle = '#6b7280'; cx.lineWidth = 1; cx.setLineDash([2, 3]); cx.beginPath(); cx.moveTo(lx(r), gy); cx.lineTo(lx(r), gy + gh); cx.stroke(); cx.setLineDash([]);
-      if (Number.isFinite(this.T) && this.T > 0) { cx.fillStyle = INK; cx.beginPath(); cx.arc(lx(r), ry(1 / this.T), 5.5, 0, TAU); cx.fill(); cx.strokeStyle = '#fff'; cx.lineWidth = 1.8; cx.stroke(); }
+      // the slider's mean free path on the curve (red), and what the counting gives there (black)
+      cx.fillStyle = RED; cx.beginPath(); cx.arc(lx(r), ry(1 + Rdiff(r)), 6, 0, TAU); cx.fill(); cx.strokeStyle = '#fff'; cx.lineWidth = 1.8; cx.stroke();
+      if (Number.isFinite(this.T) && this.T > 0) { cx.fillStyle = INK; cx.beginPath(); cx.arc(lx(r), ry(1 / this.T), 4.5, 0, TAU); cx.fill(); cx.strokeStyle = '#fff'; cx.lineWidth = 1.5; cx.stroke(); }
+      label(cx, gx + gw - 70, gy + 15, '● formula', { size: 10.5, color: RED, align: 'right' }); label(cx, gx + gw - 8, gy + 15, '● counted', { size: 10.5, color: INK, align: 'right' });
     },
   };
 }
