@@ -124,6 +124,18 @@ try {
   const vD = await p.eval(`(() => { const r = ${G}.app.runs[0]; return r.pts.reduce((a, b) => (b.Vsd / b.I > a.Vsd / a.I ? b : a)).Vg; })()`);
   check('… a sweep finds the Dirac point near 0 V, and the analysis reports it', Math.abs(vD) <= 3 && /V_D sweeping up/.test(await txt('helperCard')), `${vD} V`);
 
+  // ---- the theory window follows the material, with MathML equations and figures
+  const theory = async () => { await p.clickEl('#btnTheory'); await sleep(300); const r = JSON.parse(await p.eval(`(() => { const m = document.getElementById('modal'); return JSON.stringify({ shown: document.getElementById('modalBack').classList.contains('show'), steps: m.querySelectorAll('.thstep').length, block: m.querySelectorAll('.eq math[display=block]').length, inline: m.querySelectorAll('p math:not([display])').length, figs: m.querySelectorAll('figure svg').length, scroll: m.scrollHeight > 3 * m.clientHeight, wide: m.getBoundingClientRect().width, font: getComputedStyle(m).fontFamily, text: m.textContent }); })()`)); await p.eval(`document.querySelector('#modal [data-close]').click()`); return r; };
+  const thG = await theory();
+  check('The field effect, step by step: a scrollable window with ten steps, figures and MathML equations', thG.shown && thG.steps === 11 && thG.figs === 4 && thG.block >= 20 && thG.inline >= 40 && thG.scroll && thG.wide > 500 && !/Times/.test(thG.font), JSON.stringify({ ...thG, text: undefined }));
+  check('… for graphene between hBN: Dirac cone, edge contact, partly ballistic', /Dirac point/.test(thG.text) && /edge contact/.test(thG.text) && /partly ballistic/.test(thG.text) && /hBN 12 nm/.test(thG.text) && !/Schottky/.test(thG.text));
+  check('… it ends with Drude, Boltzmann, the mean free path and the ballistic limit', /Drude/.test(thG.text) && /Boltzmann/.test(thG.text) && /mean free path/.test(thG.text) && /Landauer/.test(thG.text));
+  check('The model and This chip cards use MathML for their symbols too', await p.eval(`document.querySelectorAll('#modelCard math').length > 15 && document.querySelectorAll('#hiddenCard math').length > 5 && !document.querySelector('#modelCard sub')`));
+  await loadEx('mos2');
+  const thM = await theory();
+  check('… for MoS₂: a gap, a threshold voltage, Schottky contacts, far from ballistic', thM.steps === 11 && /gap/.test(thM.text) && /threshold voltage/.test(thM.text) && /Schottky/.test(thM.text) && /as far from ballistic/.test(thM.text) && !/Dirac voltage/.test(thM.text));
+  await loadEx('bn'); await sweep();
+
   // ---- the list of chips, and a chip with a bad contact
   const nChips = () => p.eval(`${G}.app.chips.length`), chipRows = () => p.eval(`[...document.querySelectorAll('#chipList .chipitem')].map((d) => d.textContent.replace(/\\s+/g, ' ').trim() + (d.classList.contains('on') ? ' [on]' : '')).join(' | ')`);
   const first = await p.eval(`${G}.app.chipCode`), n0 = await nChips();

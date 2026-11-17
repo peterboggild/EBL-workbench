@@ -14,6 +14,16 @@ back under the needles with its own history (traps, breakdown) and its runs. Abo
 contacts", URL `badcontacts=0`). Nothing tells the student: the two-probe resistance is high or the source runs
 into compliance; a voltmeter needle tolerates a poor contact but floats on an open one. Reveal lists the contacts.
 
+## The theory window and the equations (2026-11-17)
+
+"📖 The field effect, step by step" (top of the Physics column, and a link in The model) opens a scrollable
+window, src/ui/theory.js: ten steps from the bands to the conductance and on to Drude, Boltzmann,
+σ = (2e²/h)·k_F·l, the mean free path and the diffusive → ballistic transition, written for the device's
+material and with its own numbers (never a hidden chip parameter), with four inline-SVG figures. Peter asked
+for proper MathML, display and inline: src/ui/math.js turns a small TeX-like notation into MathML (`tex`,
+`eqBox`), and `mathify` typesets X<sub>y</sub> symbols in the running text of the cards. The dialogs lie
+outside #stage: fitStage sets --r on #stageWrap too (they were unstyled before this).
+
 ## Channel materials (dev.kind, fab.sub, chip.kind)
 
 The device reader (src/core/device.js) decides from the voxel grid; everything after follows it, texts included.
@@ -34,7 +44,7 @@ The FEM's contact couplings can be scaled per solve (`fem.setSheet(sig, contactS
 contacts follow the gate. Hole conduction in MoS₂, non-linear Schottky I–V and truly ballistic graphene are not
 modelled; the Help says so. Examples: two-terminal, hall-bar (graphene), hbn-graphene-hbn (edge contacts; note
 the final O₂ flash that leaves a fresh graphene edge), mos2-transistor — `node test/make-examples.mjs` writes
-the last two. Tests: test/run.mjs (63), test/browser.mjs (43), `node test/probe-tmd.mjs <recipe>` for numbers.
+the last two. Tests: test/run.mjs (63), test/browser.mjs (48), `node test/probe-tmd.mjs <recipe>` for numbers.
 
 One source, two homes (2026-11-16; a module of the Workbench since 2026-11-17):
 - `00 VSCODE\2D FET\2D FET.html` — the app on its own page (src/standalone.js), runs offline.

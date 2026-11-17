@@ -140,10 +140,31 @@ export const SHELL_CSS = `
   .lg i.dash { border-top-style:dashed; }
 
   /* modal */
+  /* the dialogs, the toast and the tips lie outside the stage: they take its unit (fitStage sets --r on
+     #stageWrap as well) and its font */
+  #stageWrap { --r:13.4px; }
+  .modal-back, #toast { color:var(--fg); font:calc(1*var(--r))/1.42 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif; text-align:left; }
   .modal-back { position:fixed; inset:0; background:rgba(0,0,0,.35); z-index:9500; display:none; align-items:center; justify-content:center; }
   .modal-back.show { display:flex; }
   .modal { background:#fff; border-radius:calc(1*var(--r)); padding:calc(1.2*var(--r)) calc(1.4*var(--r)); width:min(calc(46*var(--r)), 94vw); max-height:86vh; overflow:auto; box-shadow:0 20px 60px rgba(0,0,0,.35); }
   .modal h2 { margin:0 0 calc(.6*var(--r)); font-size:calc(1.25*var(--r)); }
+  .modal.wide { width:min(calc(60*var(--r)), 94vw); padding:calc(1.4*var(--r)) calc(2*var(--r)); }
+  .modal.theory { font-size:calc(.98*var(--r)); }
+  .modal.theory h2 { font-size:calc(1.5*var(--r)); }
+  .modal.theory p, .modal.theory li { line-height:1.6; }
+  .modal.theory ul { margin:calc(.3*var(--r)) 0 calc(.6*var(--r)); padding-left:calc(1.3*var(--r)); }
+  .modal.theory .eq { font-size:calc(1.15*var(--r)); padding:calc(.6*var(--r)) calc(.8*var(--r)); margin:calc(.5*var(--r)) 0 calc(.7*var(--r)); }
+  .thlead { color:#444; font-size:calc(1.02*var(--r)); }
+  .thstep { display:flex; align-items:center; gap:calc(.55*var(--r)); margin:calc(1.5*var(--r)) 0 calc(.4*var(--r)); font-size:calc(1.12*var(--r)); padding-top:calc(.9*var(--r)); border-top:1px solid #e5e7eb; }
+  .thnum { flex:none; display:inline-flex; align-items:center; justify-content:center; width:calc(1.6*var(--r)); height:calc(1.6*var(--r)); border-radius:50%; background:#111; color:#fff; font-size:calc(.9*var(--r)); font-weight:700; }
+  .thfig { margin:calc(.6*var(--r)) 0 calc(.8*var(--r)); }
+  .thfig svg { display:block; width:100%; height:auto; }
+  .thfig figcaption { font-size:calc(.84*var(--r)); color:#555; line-height:1.45; margin-top:calc(.3*var(--r)); }
+  .thnum-box { background:#f5f7ff; border:1px solid #dbe3ff; border-radius:calc(.5*var(--r)); padding:calc(.5*var(--r)) calc(.7*var(--r)); }
+  .theorybtn { width:100%; text-align:left; font-weight:600; margin-bottom:calc(.5*var(--r)); background:#f5f7ff; border-color:#c7d2fe; }
+  .theorybtn:hover { background:#e9edff; }
+  math { font-family:"Cambria Math","STIX Two Math","Latin Modern Math",math; }
+  .eq math[display="block"] { margin:calc(.15*var(--r)) 0; }
   .modal h4 { margin:calc(1*var(--r)) 0 calc(.3*var(--r)); font-size:calc(.85*var(--r)); text-transform:uppercase; letter-spacing:.05em; color:#888; }
   .modal p { margin:calc(.3*var(--r)) 0 calc(.6*var(--r)); line-height:1.5; }
   .modal .check { display:flex; gap:calc(.5*var(--r)); align-items:flex-start; font-size:calc(.92*var(--r)); margin:calc(.4*var(--r)) 0; }
@@ -273,6 +294,7 @@ export const SHELL_HTML = `<div id="stageWrap"><div id="stage">
     <!-- right: physics -->
     <div class="col phys" id="physCol">
       <div class="colhead">Physics</div>
+      <button class="btn theorybtn" id="btnTheory" title="The background theory in ten steps, with figures: bands, the gate as a capacitor, carriers and mobility, the transistor equation, hysteresis, geometry, contacts, the mean free path, ballistic transport">📖 The field effect, step by step</button>
       <div class="card"><h3>Live readout <span class="q" data-tip="The last reading. Black: what the instruments measure. <span style='color:#c4b5fd'>Purple</span>: model quantities that no instrument shows directly (the carrier density and Fermi level in the middle of the channel).">?</span></h3><div class="readout" id="readout"></div></div>
       <div class="card"><h3>The device <span class="q" data-tip="Read off the rebuilt device. L/W is the number of squares of the channel between the S and D electrodes, found by the same finite-element model with perfect contacts: for any shape, R_channel = R_□ · L/W.">?</span></h3><div class="readout" id="devInfo"></div></div>
       <div class="card" id="modelCard"></div>
@@ -294,7 +316,9 @@ export function fitStage(root, container) {
     if (!(W > 0 && H > 0)) return false;
     const w = Math.min(W, (H * 16) / 9), h = (w * 9) / 16;
     stage.style.width = w + 'px'; stage.style.height = h + 'px';
-    stage.style.setProperty('--r', Math.max(8, Math.min(24, w * 0.0084)) + 'px');
+    const r = Math.max(8, Math.min(24, w * 0.0084)) + 'px';
+    stage.style.setProperty('--r', r);
+    root.getElementById('stageWrap').style.setProperty('--r', r);   // for the dialogs and the toast beside the stage
     return true;
   };
 }

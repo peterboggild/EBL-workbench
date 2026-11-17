@@ -54,6 +54,11 @@ try {
   await pick('jeol9500'); await page.sleep(300); await pick('fet-2d'); await page.sleep(300);
   check('switching to JEOL 9500 and back keeps the measurement', await ev(`__gfet.app.runs.length === 1 && __gfet.app.runs[0].pts.length > 20`));
 
+  await inApp(`(R.getElementById('btnTheory').click(), true)`); await page.sleep(300);
+  const th = JSON.parse(await inApp(`JSON.stringify({ w: R.getElementById('modal').getBoundingClientRect().width, math: R.querySelectorAll('#modal math').length, font: getComputedStyle(R.getElementById('modal')).fontFamily })`));
+  check('the theory window opens inside the module, styled, with MathML equations', th.w > 500 && th.math > 60 && !/Times/.test(th.font), JSON.stringify(th));
+  await inApp(`(R.querySelector('#modal [data-close]').click(), true)`);
+
   section('Fab Studio changes: said, not silently redone');
   await page.clickEl('#tabs button[data-tab="fab"]');
   await ev(`__workbench.fabTab._test.loadRecipe(${JSON.stringify(recipe('hall-bar.json'))})`);

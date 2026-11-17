@@ -8,6 +8,10 @@
 import { $, esc, si, fix, sci, toast, installTips, openModal, closeModal, download } from './util.js';
 import { createDeviceView, PROBE_COLORS } from './deviceview.js';
 import { createTransferPlot, createBandPlot, RUN_COLORS } from './plots.js';
+import { theoryHtml } from './theory.js';
+import { tex, eqBox, mathify } from './math.js';
+const R = String.raw;   // formulas in math.js's notation
+void tex;
 import { createFabEngine, createIso, MAT_NAMES } from '../core/ebw.js';
 import { extractDevice } from '../core/device.js';
 import { analyseFab, sampleChip, contactGrade, G0_4, E as QE, N_REF } from '../core/fabmodel.js';
@@ -555,33 +559,36 @@ function renderDevInfo() {
   for (const e of d.electrodes) rows.push([e.name, `${e.stack.map((l) => `${MAT_NAMES[l.m]} ${l.nm.toFixed(0)}`).join(' / ')} nm${e.contactUm2 ? `, ${e.contactUm2.toFixed(2)} µm² on ${d.chName}` : e.edgeUm ? `, edge ${e.edgeUm.toFixed(2)} µm` : `, off the ${d.chName}`}`]);
   $('devInfo').innerHTML = rows.map(([k, v]) => `<span class="k">${k}</span><span class="v" style="font-size:.8rem;white-space:normal;">${v}</span>`).join('');
 }
-function renderModel() {
+function renderModel() { renderModelText(); const mc = $('modelCard'); mc.innerHTML = mathify(mc.innerHTML); }
+function renderModelText() {
   const tm = isTmd(), ch = chName(), enc = !tm && app.fab?.sub === 'encapsulated';
   const head = `<h3>The model <span class="q" data-tip="What the simulation computes, step by step, for the channel material of this device (${tm ? 'MoS₂, a semiconductor' : enc ? 'graphene between hBN' : 'graphene'}). The numbers that describe this chip (doping, mobility, traps, contacts) come from the recipe and vary from chip to chip; they are typical literature values, not a calibration of any one cleanroom.">?</span></h3>`;
-  const series = `<div class="eq">1/C<sub>g</sub> = Σ t<sub>i</sub> / (ε<sub>0</sub>ε<sub>i</sub>)</div>`;
+  const series = eqBox(R`\frac{1}{C_\text{g}} = Σ_i \frac{t_i}{ε_0 ε_i}`);
+  const more = '<p class="hint" style="margin:0 0 .4rem;">New to this? <a href="#" id="lnkTheory">The field effect, step by step</a> builds it up from the bands to the conductance.</p>';
   const breakdown = `<details class="fold"><summary>Breakdown of the gate dielectric</summary>
   <p>The same displacement D = C<sub>g</sub>V<sub>g</sub> crosses every layer of the stack, so each carries the field</p>
-  <div class="eq">E<sub>i</sub> = C<sub>g</sub>V<sub>g</sub> / (ε<sub>0</sub>ε<sub>i</sub>)</div>
+  ${eqBox(R`E_i = \frac{C_\text{g} V_\text{g}}{ε_0 ε_i}`)}
   <p>A high-κ layer carries a small field, so the low-κ (or weak) layer breaks first. Breakdown strengths: SiO₂ ≈ 10, Si₃N₄ ≈ 8, hBN ≈ 8, HfO₂ ≈ 5, TiO₂ ≈ 1.5 MV/cm (≈ ±8 % from chip to chip).</p>
   <p>Past it a conducting path burns through at one spot. <b>Soft breakdown</b>: a leak of ~10 nS from the gate into the ${ch} — a gate current I<sub>G</sub> flows and part of it comes out at the source, so the curves are distorted; the path grows while the field stays high. <b>Hard breakdown</b>: a short; the gate supply hits its current limit and the gate no longer acts. Either way, build a new chip.</p></details>`;
-  const trapEq = `<div class="eq">dn<sub>t</sub>/dt = (αC<sub>g</sub>V<sub>g</sub>/e − n<sub>t</sub>)/τ</div>`;
+  const trapEq = eqBox(R`\frac{\text{d}n_\text{t}}{\text{d}t} = \frac{1}{τ} \left( \frac{α C_\text{g} V_\text{g}}{e} − n_\text{t} \right)`);
   if (tm) {
     $('modelCard').innerHTML = `${head}
+  ${more}
   <details class="fold" open><summary>A semiconductor channel</summary>
   <p>MoS₂ is a semiconductor: a gap of ≈ ${app.chip?.eg ?? 1.8} eV separates the full valence band from the empty conduction band. As made it is n-type (sulphur vacancies), and the gate adds or removes electrons in the conduction band. Dielectrics in the stack act in series:</p>
   ${series}
   <p>A parabolic band in two dimensions has a constant density of states g = g<sub>s</sub>g<sub>v</sub>m*/(2πħ²), so at temperature T</p>
-  <div class="eq">n = g·kT·ln(1 + e<sup>(E<sub>F</sub>−E<sub>c</sub>)/kT</sup>)</div>
+  ${eqBox(R`n = g\, k T\, \op{ln} \left( 1 + e^{(E_F − E_c)/kT} \right)`)}
   <p>Charge balance, with the donors n<sub>D</sub>, the slowly trapped charge n<sub>t</sub> and the interface traps D<sub>it</sub> (per area and eV):</p>
-  <div class="eq">C<sub>g</sub>V<sub>g</sub>/e = n − n<sub>D</sub> + n<sub>t</sub> + (C<sub>g</sub>/e + D<sub>it</sub>)(E<sub>F</sub>−E<sub>c</sub>)</div>
+  ${eqBox(R`\frac{C_\text{g} V_\text{g}}{e} = n − n_\text{D} + n_\text{t} + \left( \frac{C_\text{g}}{e} + D_\text{it} \right) (E_F − E_c)`)}
   <p><b>Above threshold</b> nearly all the gate charge goes into the band: n ≈ C<sub>g</sub>(V<sub>g</sub> − V<sub>th</sub>)/e with V<sub>th</sub> ≈ −e(n<sub>D</sub> − n<sub>t</sub>)/C<sub>g</sub>, negative for an n-type channel (the transistor is on at V<sub>g</sub> = 0).</p>
   <p><b>Below threshold</b> E<sub>F</sub> drops into the gap and n falls exponentially. The gate voltage needed per decade of current is the subthreshold swing</p>
-  <div class="eq">SS = ln10·(kT/e)·(1 + e·D<sub>it</sub>/C<sub>g</sub>)</div>
+  ${eqBox(R`\text{SS} = \op{ln} 10 \; \frac{k T}{e} \left( 1 + \frac{e\, D_\text{it}}{C_\text{g}} \right)`)}
   <p>60 mV per decade at best at room temperature; interface traps and a thick gate oxide make it much larger. There is no Dirac point and no minimum conductivity: the channel switches off, by 10⁶–10⁸. Holes are not reached with a back gate on oxide, so only the electron branch is modelled.</p></details>
   <details class="fold"><summary>Conductivity</summary>
-  <div class="eq">σ = e·n·μ</div>
+  ${eqBox(R`σ = e\, n\, μ`)}
   <p>Matthiessen's rule over charged impurities, MoS₂'s own phonons, the remote phonons of the dielectric and short-range defects (sulphur vacancies):</p>
-  <div class="eq">1/μ = 1/μ<sub>imp</sub> + 1/μ<sub>ph</sub> + 1/μ<sub>SPP</sub> + 1/μ<sub>sr</sub></div>
+  ${eqBox(R`\frac{1}{μ} = \frac{1}{μ_\text{imp}} + \frac{1}{μ_\text{ph}} + \frac{1}{μ_\text{SPP}} + \frac{1}{μ_\text{sr}}`)}
   <p>The carriers are heavy (m* ≈ 0.5 m<sub>0</sub>, against massless carriers in graphene) and scatter strongly from phonons: 10–100 cm²/Vs at room temperature, a hundred times below graphene. A high-κ dielectric screens the charged impurities, but its soft phonons scatter in return.</p></details>
   <details class="fold"><summary>Hysteresis</summary>
   <p>Traps near the MoS₂ (water and oxygen on the surface, oxide defects) capture a share α of the gate charge, with delays of seconds (τ<sub>fast</sub>) and minutes (τ<sub>slow</sub>):</p>
@@ -590,29 +597,30 @@ function renderModel() {
   ${breakdown}
   <details class="fold"><summary>Contacts and the FEM</summary>
   <p>A metal on MoS₂ makes a <b>Schottky barrier</b>. The Fermi level is pinned near the conduction band whatever the metal, so the barrier is modest for electrons, but it is the main resistance of many MoS₂ transistors. The barrier thins as the gate fills the MoS₂ under the metal with electrons; the model takes</p>
-  <div class="eq">ρ<sub>c</sub> = ρ<sub>c,ref</sub>·n<sub>ref</sub>/n,  n<sub>ref</sub> = 5·10¹² cm⁻²</div>
+  ${eqBox(R`ρ_\text{c} = ρ_\text{c,ref}\, \frac{n_\text{ref}}{n} \quad \text{with } n_\text{ref} = 5·10^{12} \text{ cm}^{−2}`)}
   <p>so the contacts switch off together with the channel. A two-probe measurement therefore understates the mobility; four probes measure the channel alone.</p>
   <p>The current spreads through the MoS₂ and the metal, two sheets joined by ρ<sub>c</sub> where the metal lies on the MoS₂. The finite-element model solves</p>
-  <div class="eq">∇·(σ∇φ) = 0</div>
+  ${eqBox(R`∇·(σ\, ∇φ) = 0`)}
   <p>with one square element per voxel column. The model is linear in the bias (small V<sub>SD</sub>): the curved I–V of a Schottky contact at low bias or low temperature, and current saturation at large V<sub>SD</sub>, are not included.</p></details>`;
     return;
   }
   $('modelCard').innerHTML = `${head}
+  ${more}
   <details class="fold" open><summary>Gate and carriers</summary>
   <p>${enc ? 'Graphene between two hBN crystals: flat, clean and sealed from the air. ' : ''}The gate charges the graphene like a capacitor. Several dielectrics in the stack act in series${enc ? ' (here the bottom hBN and the oxide)' : ''}:</p>
   ${series}
   <p>Charge balance, with the residual doping n<sub>imp</sub>, the trapped charge n<sub>t</sub> and the quantum capacitance of the Dirac cone:</p>
-  <div class="eq">C<sub>g</sub>V<sub>g</sub>/e = n + n<sub>imp</sub> + n<sub>t</sub> + C<sub>g</sub>E<sub>F</sub>(n)/e²</div>
-  <div class="eq">E<sub>F</sub> = sgn(n)·ħv<sub>F</sub>√(π|n|)</div>
+  ${eqBox(R`\frac{C_\text{g} V_\text{g}}{e} = n + n_\text{imp} + n_\text{t} + \frac{C_\text{g} E_F(n)}{e^2}`)}
+  ${eqBox(R`E_F = \op{sgn}(n)\, ħ v_F \sqrt{π |n|}`)}
   <p>The Dirac point (n = 0) lies at V<sub>D</sub> = e(n<sub>imp</sub>+n<sub>t</sub>)/C<sub>g</sub>; p-type doping puts it at positive V<sub>g</sub>.${enc ? ' Encapsulated graphene is almost undoped: V<sub>D</sub> near 0 V.' : ''}</p></details>
   <details class="fold"><summary>Conductivity</summary>
-  <div class="eq">σ = [ 1/(eμ<sub>C</sub>n<sub>eff</sub>) + ρ<sub>LA</sub> + ρ<sub>sr</sub> + ρ<sub>size</sub> ]<sup>−1</sup></div>
-  <div class="eq">n<sub>eff</sub> = √(n² + n<sub>0</sub>² + n<sub>th</sub>²)</div>
+  ${eqBox(R`\frac{1}{σ} = \frac{1}{e\, μ_\text{C}\, n_\text{eff}} + ρ_\text{LA} + ρ_\text{sr} + ρ_\text{size}`)}
+  ${eqBox(R`n_\text{eff} = \sqrt{n^2 + n_0^2 + n_\text{th}^2}`)}
   <p>Matthiessen's rule: the scattering mechanisms add. Charged impurities, corrugation and the remote surface phonons of the dielectric give mobilities that do not depend on n; they combine as</p>
-  <div class="eq">1/μ<sub>C</sub> = 1/μ<sub>imp</sub> + 1/μ<sub>corr</sub> + 1/μ<sub>SPP</sub></div>
+  ${eqBox(R`\frac{1}{μ_\text{C}} = \frac{1}{μ_\text{imp}} + \frac{1}{μ_\text{corr}} + \frac{1}{μ_\text{SPP}}`)}
   <p>${enc ? 'Between hBN the impurity, corrugation and remote-phonon terms nearly vanish: what is left is the graphene\'s own acoustic phonons' : 'The graphene\'s own acoustic phonons'} (ρ<sub>LA</sub> ≈ 50 Ω) and short-range defects (ρ<sub>sr</sub>), a resistivity that does not depend on n. Two things keep σ finite at the Dirac point: electron–hole puddles (n<sub>0</sub>) and the carriers that temperature excites, n<sub>th</sub> = (π/6)(kT/ħv<sub>F</sub>)² ≈ 8·10¹⁰ cm⁻² at 300 K. ${enc ? 'Between hBN the puddles are fewer than n<sub>th</sub>: the Dirac point is thermal, and conducts several times better than 4e²/h (a peak of 1–2 kΩ per square, not 6.5 kΩ). Cooling the sample would sharpen it.' : 'On oxide the puddles are far more numerous than n<sub>th</sub>, and σ<sub>min</sub> ≈ 4e²/h.'}</p>
   <p><b>Size limit.</b> The mean free path is l = (ħ/e)·μ·√(πn)${enc ? ': about a micrometre here, as large as the device' : ''}. When l approaches the channel width W the carriers scatter at the edges, which adds</p>
-  <div class="eq">ρ<sub>size</sub> = h / (2e²·k<sub>F</sub>·W),  k<sub>F</sub> = √(πn<sub>eff</sub>)</div>
+  ${eqBox(R`ρ_\text{size} = \frac{h}{2 e^2 k_F W} \quad \text{with } k_F = \sqrt{π n_\text{eff}}`)}
   <p>${enc ? 'For this device it is a large part of the resistance: the transport is partly ballistic, and the mobility you extract depends on the width of the channel.' : 'On oxide l is tens of nanometres and this term is negligible; in clean graphene between hBN it matters.'} Truly ballistic effects (electron focusing, negative bend resistance) are beyond this diffusive model.</p></details>
   <details class="fold"><summary>Hysteresis</summary>
   <p>Traps near the graphene (water, oxide defects) take up a share α of the gate charge, with delays of seconds (τ<sub>fast</sub>) and minutes (τ<sub>slow</sub>):</p>
@@ -621,8 +629,18 @@ function renderModel() {
   ${breakdown}
   <details class="fold"><summary>Contacts and the FEM</summary>
   <p>The current spreads through the graphene and the metal, two sheets joined ${enc ? 'along the etched edge of the stack, where the metal meets the graphene\'s edge (a one-dimensional <b>edge contact</b>, ρ<sub>edge</sub> in Ω·µm): the top of the graphene is covered by hBN' : 'where the metal lies on the graphene by the contact resistivity ρ<sub>c</sub> (Ω·µm²)'}. The finite-element model solves</p>
-  <div class="eq">∇·(σ∇φ) = 0</div>
+  ${eqBox(R`∇·(σ\, ∇φ) = 0`)}
   <p>with one square element per voxel column of the rebuilt device. ${enc ? 'The metal dopes only the first ≈ 20 nm of graphene at the edge.' : 'Graphene under a contact is doped by the metal, and the doping fades into the channel over ≈ 60 nm.'}</p></details>`;
+}
+// the background theory as a scrollable window, for the material and with the numbers of this device
+function openTheory() {
+  const d = app.dev, p = app.probes;
+  const html = theoryHtml({
+    kind: isTmd() ? 'tmd' : 'graphene', enc: !isTmd() && app.fab?.sub === 'encapsulated', layers: d?.chLayers || 1, eg: app.fab?.central?.eg,
+    stack: (d?.stackLayers || []).filter((l) => !l.gate).map((l) => ({ name: l.name, tNm: l.tNm, eps: l.eps })), C: d?.capMedian || 0, widthNm: d?.widthNm || 0,
+    nsq: app.nsq, sName: p.S ? d.electrodes[p.S.e]?.name : '', dName: p.D ? d.electrodes[p.D.e]?.name : '',
+  });
+  openModal(html, (mEl) => { mEl.classList.add('wide', 'theory'); mEl.scrollTop = 0; });
 }
 const LOCK = '● ● ●';
 function renderHidden() {
@@ -682,9 +700,9 @@ function renderHidden() {
     : show ? '<button class="btn small" id="btnHide">Hide again</button>'
     : `<button class="btn small" id="btnReveal" ${hasData ? '' : 'disabled'}>Reveal</button> <span class="hint">${hasData ? 'compare with your own analysis first' : 'measure first'}</span>`;
   const find = tm ? 'the threshold voltage, the slope above it, the subthreshold swing, the hysteresis' : 'the Dirac point, the minimum conductivity, the slope, the hysteresis';
-  $('hiddenCard').innerHTML = `<h3>This chip <span class="q" data-tip="The properties of this chip, set by how it was made (substrate, resist residue, contact cleaning, contact metal) plus a chip-to-chip spread. They are hidden: find them from your measurements (${find}), then compare.">?</span></h3>
+  $('hiddenCard').innerHTML = mathify(`<h3>This chip <span class="q" data-tip="The properties of this chip, set by how it was made (substrate, resist residue, contact cleaning, contact metal) plus a chip-to-chip spread. They are hidden: find them from your measurements (${find}), then compare.">?</span></h3>
     <table class="hid">${rows.map(([k, s]) => `<tr><td>${k}</td>${v(s)}</tr>`).join('')}</table><div style="margin-top:.45rem;">${btn}</div>
-    ${show ? `<details class="fold" open style="margin-top:.45rem;"><summary>Why: from the recipe</summary><ul>${f.reasons.map((r) => `<li>${esc(r.text)}</li>`).join('')}</ul><p class="hint">Typical literature values, with a chip-to-chip spread; not a calibration of any one cleanroom.</p></details>` : ''}`;
+    ${show ? `<details class="fold" open style="margin-top:.45rem;"><summary>Why: from the recipe</summary><ul>${f.reasons.map((r) => `<li>${esc(r.text)}</li>`).join('')}</ul><p class="hint">Typical literature values, with a chip-to-chip spread; not a calibration of any one cleanroom.</p></details>` : ''}`);
   $('btnReveal') && ($('btnReveal').onclick = () => { app.revealed = true; renderHidden(); });
   $('btnHide') && ($('btnHide').onclick = () => { app.revealed = false; renderHidden(); });
 }
@@ -888,6 +906,8 @@ function forgetCleared() { clearTimeout(clearRuns._t); app.cleared = null; setCl
 $('btnClearPlot').onclick = clearRuns; $('btnClearRuns').onclick = clearRuns;
 $('btnExport').onclick = exportCsv; $('btnExport2').onclick = exportCsv;
 $('btnSettings').onclick = openSettings;
+$('btnTheory').onclick = openTheory;
+$('modelCard').addEventListener('click', (e) => { if (e.target.id === 'lnkTheory') { e.preventDefault(); openTheory(); } });
 $('btnHelp').onclick = openHelp; $('brand').onclick = openHelp;
 $('qtySel').onchange = renderPlots; $('unitSel').onchange = renderPlots; $('tcLog').onchange = renderPlots;
 for (const b of $('viewSeg').querySelectorAll('button')) b.onclick = () => setViewMode(b.dataset.v);

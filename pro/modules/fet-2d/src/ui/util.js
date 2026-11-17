@@ -48,6 +48,7 @@ export function installTips() {
 }
 
 export function openModal(html, onOpen) {
+  $('modal').classList.remove('wide', 'theory');
   $('modal').innerHTML = html; $('modalBack').classList.add('show');
   $('modalBack').onclick = (e) => { if (e.target === $('modalBack')) closeModal(); };
   for (const b of $('modal').querySelectorAll('[data-close]')) b.onclick = closeModal;
