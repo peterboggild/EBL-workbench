@@ -2,6 +2,11 @@
 // the DOM). Interior faces are culled, vertical runs collapsed, identical faces merged along z
 // and x, so a structure that is uniform in depth costs one cross-section's worth of quads.
 // Quads are nudged along their outward normal so coplanar pairs never tie in the painter's sort.
+// Merging stops at the lines of one common grid (tiles of MAX_MERGE_CELLS cells), so that faces of
+// different layers cover the same tiles: with a see-through resist the layer under it is drawn too,
+// and tiles laid out from different origins (a flake that starts at its own edge) overlap each other
+// partly, which a painter's sort by face centres gets wrong — bare patches of the lower layer showed
+// through the resist in a grid. The viewer orders horizontal faces by their tile (mesh.tile).
 
 import { M, MAT_COLOR } from './materials.js';
 
@@ -16,6 +21,7 @@ export function buildMesh(state, q = 1, alphaOf = () => 1, exag = 1) {
   const idx = (x, y) => y * W + x;
   const yS = (state.nmVert / state.nmLat) * exag;
   const nx = Math.ceil(W / q), nz = Math.ceil(D / q), maxRun = MAX_MERGE_CELLS * q;
+  const sameTile = (a0, b1) => Math.floor(a0 / maxRun) === Math.floor((b1 - 1) / maxRun);   // [a0, b1) inside one tile of the common grid
   const X0 = [], X1 = [], XS = [], Z0 = [], Z1 = [], ZS = [];
   for (let i = 0; i < nx; i++) { X0.push(i * q); X1.push(Math.min(W, (i + 1) * q)); XS.push(Math.min(W - 1, i * q)); }
   for (let i = 0; i < nz; i++) { Z0.push(i * q); Z1.push(Math.min(D, (i + 1) * q)); ZS.push(Math.min(D - 1, i * q)); }
@@ -32,7 +38,7 @@ export function buildMesh(state, q = 1, alphaOf = () => 1, exag = 1) {
       const g = slices[zi], za = Z0[zi], zb = Z1[zi], curSlice = new Map();
       const face = (t, y0, y1, m, nb) => {
         const k = t + '|' + y0 + '|' + y1 + '|' + m + '|' + nb, pf = prevSlice.get(k);
-        if (pf && zb - pf.z0 <= maxRun) { pf.z1 = zb; curSlice.set(k, pf); return; }
+        if (pf && sameTile(pf.z0, zb)) { pf.z1 = zb; curSlice.set(k, pf); return; }
         const fo = { t, m, nb, x0: xa, x1: xb, y0, y1, z0: za, z1: zb };
         colFaces.push(fo); curSlice.set(k, fo);
       };
@@ -63,7 +69,7 @@ export function buildMesh(state, q = 1, alphaOf = () => 1, exag = 1) {
     for (const fo of colFaces) {
       if (fo.t < 2) {
         const k = fo.t + '|' + fo.y0 + '|' + fo.m + '|' + fo.nb + '|' + fo.z0 + '|' + fo.z1, pf = prevCol.get(k);
-        if (pf && pf.x1 === fo.x0 && fo.x1 - pf.x0 <= maxRun) { pf.x1 = fo.x1; nextCol.set(k, pf); continue; }
+        if (pf && pf.x1 === fo.x0 && sameTile(pf.x0, fo.x1)) { pf.x1 = fo.x1; nextCol.set(k, pf); continue; }
         nextCol.set(k, fo);
       }
       faces.push(fo);
@@ -86,7 +92,7 @@ export function buildMesh(state, q = 1, alphaOf = () => 1, exag = 1) {
         const add = (t, m, nb) => {
           if (!seeThrough(nb)) return;
           const k = t + '|' + yT + '|' + yB + '|' + m + '|' + nb, pf = prevC.get(k);
-          if (pf && pf.x1 === xa && xb - pf.x0 <= maxRun) { pf.x1 = xb; cur.set(k, pf); return; }
+          if (pf && pf.x1 === xa && sameTile(pf.x0, xb)) { pf.x1 = xb; cur.set(k, pf); return; }
           const fo = { t, m, nb, x0: xa, x1: xb, y0: yT, y1: yB, z0: zAt, z1: zAt };
           faces.push(fo); cur.set(k, fo);
         };
@@ -115,5 +121,5 @@ export function buildMesh(state, q = 1, alphaOf = () => 1, exag = 1) {
     const c = MAT_COLOR[f.m], sh = SH_BY_TYPE[f.t], co = i * 4;
     col[co] = c[0] * sh; col[co + 1] = c[1] * sh; col[co + 2] = c[2] * sh; col[co + 3] = alphaOf(f.m);
   }
-  return { pos, col, mat, typ, n };
+  return { pos, col, mat, typ, n, tile: maxRun };
 }

@@ -81,6 +81,13 @@ export function createIso(canvas, { onFrame } = {}) {
         dsum += rz2; rxSum += rx; rySum += ry;
       }
       dep[f] = dsum * 0.25;
+      // a horizontal face is ordered by the centre of its tile of the mesh's common grid, at its own height:
+      // faces stacked in one tile (a see-through resist over the layer below) then sort by height alone
+      if (MT[f] < 2 && mesh.tile) {
+        const o = f * 12, T = mesh.tile, bx = (Math.floor((MP[o] + 1e-3) / T) + 0.5) * T, bz = (Math.floor((MP[o + 2] + 1e-3) / T) + 0.5) * T;
+        const dx = bx - cx0, dy = MP[o + 1] - cy0, dz = bz - cz0;
+        dep[f] = dy * sinEl + (-dx * sinAz + dz * cosAz) * cosEl;
+      }
       if (MC[f * 4 + 3] >= 1) {
         const t = MT[f];
         const facing = cam.perspective ? NRX[t] * (rxSum * 0.25) + NRY[t] * (rySum * 0.25) + NRZ[t] * (dep[f] + eyeZ) : NRZ[t];
