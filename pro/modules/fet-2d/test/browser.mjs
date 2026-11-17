@@ -16,7 +16,7 @@ const p = await launch({ width: 1600, height: 950, strict: true });
 let errors = [];
 try {
   errors = p.consoleErrors;
-  await p.goto(page + '?example=two');
+  await p.goto(page + '?example=two&badcontacts=0');   // (bad contacts are tested on their own, below)
   await sleep(2500);
   check('the example device loads and passes its checks', await p.eval('window.__gfet.app.dev?.ok === true'));
   // place S with the Place button and a click on electrode E1
@@ -123,6 +123,23 @@ try {
   await sweep();
   const vD = await p.eval(`(() => { const r = ${G}.app.runs[0]; return r.pts.reduce((a, b) => (b.Vsd / b.I > a.Vsd / a.I ? b : a)).Vg; })()`);
   check('… a sweep finds the Dirac point near 0 V, and the analysis reports it', Math.abs(vD) <= 3 && /V_D sweeping up/.test(await txt('helperCard')), `${vD} V`);
+
+  // ---- the list of chips, and a chip with a bad contact
+  const nChips = () => p.eval(`${G}.app.chips.length`), chipRows = () => p.eval(`[...document.querySelectorAll('#chipList .chipitem')].map((d) => d.textContent.replace(/\\s+/g, ' ').trim() + (d.classList.contains('on') ? ' [on]' : '')).join(' | ')`);
+  const first = await p.eval(`${G}.app.chipCode`), n0 = await nChips();
+  await p.clickEl('#btnRebuild'); await sleep(700);
+  await p.clickEl('#btnRebuild'); await sleep(700);
+  check('Build chip adds a chip to the list each time; the newest is under the needles', (await nChips()) === n0 + 2 && /\[on\]$/.test(await chipRows()) && await p.eval(`!document.getElementById('chipList').hidden`), await chipRows());
+  check('… the earlier chip keeps its run', new RegExp(`${first}.*1 run`).test(await chipRows()), await chipRows());
+  await p.clickEl('#chipList .chipitem'); await sleep(300);
+  check('a click on a chip in the list puts it back under the needles', (await p.eval(`${G}.app.chipCode`)) === first && await p.eval(`${G}.app.S === ${G}.app.chips[0].S`));
+  // with bad contacts allowed, look for a chip whose source electrode has no contact
+  const found = await p.eval(`(() => { ${G}.settings.badContacts = true; for (let k = 0; k < 300; k++) { ${G}.newChip('B' + k); if (${G}.app.chip.contactQ[0] === 0) return ${G}.app.chipCode; } return ''; })()`);
+  await p.eval(`${G}.autoWire()`); await p.clickEl('#btnOne'); await sleep(1800);
+  check('a chip whose source electrode has no contact: the current source runs into its compliance', !!found && await p.eval(`${G}.app.last && ${G}.app.last.inCompliance === true`) && /in compliance/.test(await txt('readout')), found);
+  await p.eval(`(() => { ${G}.app.revealed = true; document.getElementById('btnReveal')?.click(); })()`); await sleep(150);
+  check('… Reveal names the bad contact', /Contact E1no contact/.test(await txt('hiddenCard')));
+  await p.eval(`${G}.settings.badContacts = false`);
 
   // graphene with MoS₂ on top: refused, and said why
   await p.eval(`(() => { const r = JSON.parse(JSON.stringify(${G}.app.recipe)); r.steps.splice(2, 0, { type: 'transfer_2d', params: { material: 'MOS2', flakeSize: 1000, layerThick: 1 } }); ${G}.loadRecipe(r, 'hybrid.json'); })()`);

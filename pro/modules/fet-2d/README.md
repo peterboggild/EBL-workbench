@@ -4,6 +4,16 @@
 stack, the name 2D FET; anything else — graphene with MoS₂ on top, say — is refused with the sentence that
 the calculations are not yet capable of handling more complex systems.)
 
+## Chips (2026-11-17)
+
+The device is the design the recipe makes; a **chip** is one copy of it. "Build chip" makes the recipe once
+more and adds the chip to the list in card 1 (`app.chips`: {n, code, chip, S, revealed}); a click puts any chip
+back under the needles with its own history (traps, breakdown) and its runs. About one electrode in ten has a
+**bad contact** (`chip.contactQ[e]`, the factor on its contact conductance: poor 5–100× the resistance, very poor
+300–10⁴×, or 0 = no contact; fabmodel.js `drawContacts`, its own random stream; Settings → "Chips can have bad
+contacts", URL `badcontacts=0`). Nothing tells the student: the two-probe resistance is high or the source runs
+into compliance; a voltmeter needle tolerates a poor contact but floats on an open one. Reveal lists the contacts.
+
 ## Channel materials (dev.kind, fab.sub, chip.kind)
 
 The device reader (src/core/device.js) decides from the voxel grid; everything after follows it, texts included.
@@ -24,7 +34,7 @@ The FEM's contact couplings can be scaled per solve (`fem.setSheet(sig, contactS
 contacts follow the gate. Hole conduction in MoS₂, non-linear Schottky I–V and truly ballistic graphene are not
 modelled; the Help says so. Examples: two-terminal, hall-bar (graphene), hbn-graphene-hbn (edge contacts; note
 the final O₂ flash that leaves a fresh graphene edge), mos2-transistor — `node test/make-examples.mjs` writes
-the last two. Tests: test/run.mjs (56), test/browser.mjs (38), `node test/probe-tmd.mjs <recipe>` for numbers.
+the last two. Tests: test/run.mjs (63), test/browser.mjs (43), `node test/probe-tmd.mjs <recipe>` for numbers.
 
 One source, two homes (2026-11-16; a module of the Workbench since 2026-11-17):
 - `00 VSCODE\2D FET\2D FET.html` — the app on its own page (src/standalone.js), runs offline.

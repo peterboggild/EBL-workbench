@@ -86,6 +86,12 @@ export const SHELL_CSS = `
   .flowlist li:last-child { border-bottom:0; }
   .flowlist li.bad { color:var(--fail); }
   .chip { display:flex; align-items:center; gap:calc(.5*var(--r)); margin-top:calc(.5*var(--r)); padding:calc(.35*var(--r)) calc(.5*var(--r)); background:#f6f7f9; border-radius:calc(.55*var(--r)); font-size:calc(.85*var(--r)); }
+  .chiplist { margin-top:calc(.3*var(--r)); display:flex; flex-direction:column; gap:calc(.15*var(--r)); max-height:calc(7.5*var(--r)); overflow:auto; }
+  .chipitem { display:grid; grid-template-columns:auto 1fr auto; gap:calc(.4*var(--r)); align-items:center; font-size:calc(.8*var(--r)); padding:calc(.12*var(--r)) calc(.4*var(--r)); border:1px solid var(--border); border-radius:calc(.4*var(--r)); cursor:pointer; background:#fff; }
+  .chipitem:hover { border-color:#888; }
+  .chipitem.on { border-color:#111; background:#f3f4f6; font-weight:600; cursor:default; }
+  .chipitem .dot { width:calc(.55*var(--r)); height:calc(.55*var(--r)); border-radius:50%; background:#10b981; }
+  .chipitem .dot.soft { background:#f59e0b; } .chipitem .dot.hard { background:#dc2626; }
   .bdstate { font-size:calc(.75*var(--r)); font-weight:650; border-radius:calc(.6*var(--r)); padding:calc(.05*var(--r)) calc(.45*var(--r)); white-space:nowrap; }
   .bdstate.intact { background:#ecfdf5; color:#047857; } .bdstate.soft { background:#fff7ed; color:#c2410c; } .bdstate.hard { background:#fef2f2; color:#b91c1c; }
   .chip code { font:600 calc(.9*var(--r)) ui-monospace,Consolas,monospace; background:#fff; border:1px solid #dde; border-radius:calc(.35*var(--r)); padding:0 calc(.35*var(--r)); }
@@ -172,7 +178,8 @@ export const SHELL_HTML = `<div id="stageWrap"><div id="stage">
         <div id="devSummary" class="hint" style="margin-top:calc(.45*var(--r));"></div>
         <details class="fold" id="flowFold" style="margin-top:calc(.35*var(--r));"><summary class="hint">Process steps</summary><ul class="flowlist" id="flowList"></ul></details>
         <div class="checks" id="checks"></div>
-        <div class="chip" id="chipRow" hidden>Chip <code id="chipCode">—</code><span class="q" data-tip="Every chip made with the same recipe comes out a little different: its doping, mobility, hysteresis and contact resistance vary from chip to chip, as in a real cleanroom. The code names this chip; the same code always gives the same chip (Settings → chip code).<br><br><b>New chip</b> takes another chip from the same recipe. Its history (trapped charge) starts afresh.">?</span><span class="bdstate intact" id="chipState"></span><span class="grow"></span><button class="btn small" id="btnRebuild" title="Make the sample again from the recipe: a fresh chip with an intact gate dielectric (needed after a breakdown)">↻ Rebuild</button><button class="btn small" id="btnNewChip" title="Another chip from the same recipe (as Rebuild)" hidden>New chip</button></div>
+        <div class="chip" id="chipRow" hidden>Chip <code id="chipCode" style="white-space:nowrap;">—</code><span class="q" data-tip="The device is the design your recipe makes; a <b>chip</b> is one copy of it. Every chip made with the same recipe comes out a little different: its doping, mobility, hysteresis and contact resistance vary from chip to chip, as in a real cleanroom. Now and then a contact comes out bad: poor (a high contact resistance), or not connected at all. Nothing tells you; you find out by measuring, for instance between different pairs of electrodes.<br><br><b>Build chip</b> makes the recipe once more and adds the new chip to the list below. Every chip keeps its own history (trapped charge, a broken gate dielectric) and its runs; click a chip in the list to put it back under the needles. The code names a chip; the same code always gives the same chip (Settings → chip code).">?</span><span class="bdstate intact" id="chipState"></span><span class="grow"></span><button class="btn small" id="btnRebuild" title="Make the recipe once more: one more chip, added to the list (a fresh chip with an intact gate dielectric; the earlier chips are kept)">＋ Build chip</button><button class="btn small" id="btnNewChip" title="Another chip from the same recipe (as Build chip)" hidden>New chip</button></div>
+        <div class="chiplist" id="chipList" hidden></div>
       </div>
 
       <div class="card off" id="card2">

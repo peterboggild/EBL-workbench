@@ -10,7 +10,7 @@ import { createDeviceView, PROBE_COLORS } from './deviceview.js';
 import { createTransferPlot, createBandPlot, RUN_COLORS } from './plots.js';
 import { createFabEngine, createIso, MAT_NAMES } from '../core/ebw.js';
 import { extractDevice } from '../core/device.js';
-import { analyseFab, sampleChip, G0_4, E as QE, N_REF } from '../core/fabmodel.js';
+import { analyseFab, sampleChip, contactGrade, G0_4, E as QE, N_REF } from '../core/fabmodel.js';
 import { createChipSession, sweepSchedule, scheduleSummary, PROBES } from '../core/measure.js';
 import { squaresBetween } from '../core/fem.js';
 import { fermiEnergyEV, diracVoltage, trapDensity, channelState, KT_EV } from '../core/transport.js';
@@ -31,11 +31,12 @@ const EXAMPLES = {
 
 // ------------------------------------------------------------------ settings (teaching options)
 const SETTINGS_KEY = 'gfet-settings';
-const DEFAULTS = { allowReveal: true, showHelper: true, showBand: true, showMaps: true, breakdown: true, csvModel: false };
+const DEFAULTS = { allowReveal: true, showHelper: true, showBand: true, showMaps: true, breakdown: true, badContacts: true, csvModel: false };
+const P_BAD_CONTACT = 0.1;   // per electrode: with four electrodes about one chip in three has a bad contact
 const url = new URLSearchParams(MODULE ? '' : location.search);
 let settings = { ...DEFAULTS };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch { /* private mode */ }
-const URLMAP = { reveal: 'allowReveal', helper: 'showHelper', band: 'showBand', maps: 'showMaps', breakdown: 'breakdown', csvmodel: 'csvModel' };
+const URLMAP = { reveal: 'allowReveal', helper: 'showHelper', band: 'showBand', maps: 'showMaps', breakdown: 'breakdown', badcontacts: 'badContacts', csvmodel: 'csvModel' };
 for (const [k, s] of Object.entries(URLMAP)) if (url.has(k)) settings[s] = url.get(k) !== '0';
 const LOCKED = url.get('lock') === '1';
 const saveSettings = () => { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* ignore */ } };
@@ -44,6 +45,7 @@ const saveSettings = () => { try { localStorage.setItem(SETTINGS_KEY, JSON.strin
 const app = {
   recipe: null, recipeName: '', engine: null, dev: null, fab: null,
   chipCode: '', chip: null, S: null,
+  chips: [],   // every chip built from this device's recipe: {n, code, chip, S, revealed}; one is in the probe station
   probes: {}, wiring: null, nsq: NaN,
   runs: [], runCount: 0, job: null, revealed: false, last: null, hoverRun: null,
   pick: null,   // a point picked on the transfer curve: {run, i, map}; the maps show it instead of the live reading
@@ -92,7 +94,7 @@ function loadFromFab() {
 }
 function buildFrom(state, flow, rec, name, origin) {
   const dev = extractDevice({ state }, flow, rec);
-  Object.assign(app, { recipe: rec, recipeName: name, engine: { state }, origin, dev, fab: analyseFab(rec, dev), probes: {}, wiring: null, nsq: NaN, runs: [], revealed: false, last: null, pick: null });
+  Object.assign(app, { recipe: rec, recipeName: name, engine: { state }, origin, dev, fab: analyseFab(rec, dev), probes: {}, wiring: null, nsq: NaN, runs: [], revealed: false, last: null, pick: null, chips: [], S: null, chip: null });
   forgetCleared();
   $('fileName').textContent = name;
   view.setDevice(dev);
@@ -162,25 +164,48 @@ function stepLabel(f) {
   }
 }
 
+// Build a chip: the recipe made once more. Every chip built is kept in the list of chips, with its own
+// doping, mobility, traps, contacts (now and then a bad one) and history; any of them can be put back
+// under the needles. A chip code that is already in the list selects that chip.
 function newChip(code) {
   if (!app.dev?.ok) return;
   stopRun();
-  app.chipCode = code || newInstanceCode();
-  app.chip = sampleChip(app.fab, app.chipCode);
-  app.S = createChipSession(app.dev, app.chip);
-  // breakdown switched off in Settings: the gate supply is clamped below the breakdown voltage instead
-  const hold = app.S.hold;
-  app.S.hold = (Vg, dt) => { if (!settings.breakdown && app.dev.vbdNom) Vg = Math.max(-app.dev.vbdNom * app.chip.ebdScale * 0.98, Math.min(app.dev.vbdNom * app.chip.ebdScale * 0.98, Vg)); return hold(Vg, dt); };
-  app.revealed = false; app.last = null; app.bdSeen = 'intact';
-  $('chipCode').textContent = app.chipCode; $('chipRow').hidden = false;
+  code = code || newInstanceCode();
+  let c = app.chips.find((x) => x.code === code);
+  if (!c) {
+    const chip = sampleChip(app.fab, code, { nElec: app.dev.electrodes.length, pBad: settings.badContacts ? P_BAD_CONTACT : 0 });
+    const S = createChipSession(app.dev, chip);
+    S.bdSeen = 'intact';
+    // breakdown switched off in Settings: the gate supply is clamped below the breakdown voltage instead
+    const hold = S.hold;
+    S.hold = (Vg, dt) => { if (!settings.breakdown && app.dev.vbdNom) Vg = Math.max(-app.dev.vbdNom * chip.ebdScale * 0.98, Math.min(app.dev.vbdNom * chip.ebdScale * 0.98, Vg)); return hold(Vg, dt); };
+    c = { n: app.chips.length + 1, code, chip, S, revealed: false };
+    app.chips.push(c);
+  }
+  selectChip(c);
+}
+function selectChip(c) {
+  if (app.job) { toast('Stop the run before changing chips.'); return; }
+  const cur = app.chips.find((x) => x.S === app.S); if (cur) cur.revealed = app.revealed;
+  Object.assign(app, { chipCode: c.code, chip: c.chip, S: c.S, revealed: c.revealed, last: null, pick: null });
+  $('chipCode').textContent = `${c.n} · ${c.code}`; $('chipRow').hidden = false;
   rewire(); renderAll();
 }
-// Rebuild the sample: the recipe made again, a fresh chip (new doping, mobility, traps, an intact
-// dielectric). The wiring and the runs so far are kept; each run says which chip it was measured on.
+function renderChips() {
+  const el = $('chipList'); if (!el) return;
+  el.hidden = app.chips.length < 2;
+  el.innerHTML = app.chips.map((c, i) => {
+    const st = c.S.bd.state, runs = app.runs.filter((r) => r.S === c.S && r.pts.length).length;
+    return `<div class="chipitem${c.S === app.S ? ' on' : ''}" data-chip="${i}" title="${c.S === app.S ? 'This chip is under the needles' : 'Put this chip under the needles'}"><span class="dot ${st}"></span><span>Chip ${c.n} · <code>${esc(c.code)}</code></span><span class="hint">${st === 'intact' ? '' : st === 'soft' ? 'leaking · ' : 'dead · '}${runs ? `${runs} run${runs > 1 ? 's' : ''}` : 'not measured'}</span></div>`;
+  }).join('');
+  for (const d of el.querySelectorAll('[data-chip]')) d.onclick = () => { const c = app.chips[+d.dataset.chip]; if (c.S !== app.S) selectChip(c); };
+}
+// Build: the recipe made again, one more chip in the list (new doping, mobility, traps and contacts, an
+// intact dielectric). The wiring and the runs so far are kept; each run says which chip it was measured on.
 function rebuildSample() {
   if (!app.dev?.ok || app.job) return;
-  $('busy').textContent = 'Rebuilding the sample…'; $('busy').hidden = false;
-  setTimeout(() => { try { newChip(); toast(`Sample rebuilt from the recipe: chip ${app.chipCode}, dielectric intact.`); } finally { $('busy').hidden = true; $('busy').textContent = 'Rebuilding the device…'; } }, 40);
+  $('busy').textContent = 'Building a chip…'; $('busy').hidden = false;
+  setTimeout(() => { try { newChip(); toast(`Chip ${app.chips.length} built from the recipe (${app.chipCode}): a fresh chip, dielectric intact. The earlier chips are kept in the list.`, 4500); } finally { $('busy').hidden = true; $('busy').textContent = 'Rebuilding the device…'; } }, 40);
 }
 function chipState() {
   const S = app.S; view.setBreakdown(S ? S.bd : null); if (!S) return;
@@ -290,8 +315,8 @@ function startRun() {
   if (!app.S || !ws.ready) { toast(ws.msgs?.[0]?.text || 'Load a working device first.'); return; }
   if (app.S.broken) { breakdownNotice(); return; }
   if (app.S.bd.state === 'soft' && !app._measureLeaky) {
-    openModal(`<h2>The gate dielectric is leaking</h2><p>This chip had a soft breakdown at ${app.S.bd.at.toFixed(1)} V: a leakage path from the gate into the ${chName()}. Every reading now carries a gate current, and the leak grows if the field gets close to breakdown again. The curves are no longer those of the device.</p><p>Rebuild the sample for clean data, or measure the broken chip on purpose (to see what leakage does).</p>
-      <div class="actions"><button class="btn" id="mAnyway">Measure anyway</button><button class="btn primary" id="mRebuild">Rebuild the sample</button></div>`, (m) => {
+    openModal(`<h2>The gate dielectric is leaking</h2><p>This chip had a soft breakdown at ${app.S.bd.at.toFixed(1)} V: a leakage path from the gate into the ${chName()}. Every reading now carries a gate current, and the leak grows if the field gets close to breakdown again. The curves are no longer those of the device.</p><p>Build a new chip for clean data, or measure the broken chip on purpose (to see what leakage does).</p>
+      <div class="actions"><button class="btn" id="mAnyway">Measure anyway</button><button class="btn primary" id="mRebuild">Build a new chip</button></div>`, (m) => {
       m.querySelector('#mRebuild').onclick = () => { closeModal(); rebuildSample(); };
       m.querySelector('#mAnyway').onclick = () => { closeModal(); app._measureLeaky = true; startRun(); app._measureLeaky = false; };
     });
@@ -328,7 +353,7 @@ function tick() {
     if (S.broken) { breakdown(p.Vg); return; }
     const r = S.read(app.wiring, J.run.bias);
     J.run.pts.push({ ...p, t: S.t - J.run.t0, I: r.I, Vsd: r.Vsd, V12: r.V12, IG: r.IG, bd: r.state, comp: r.inCompliance, nCh: r.nCh, EF: r.EFch, VD: r.VD, nT: r.nT, gLeak: r.gLeak });
-    if (r.state === 'soft' && app.bdSeen === 'intact') { app.bdSeen = 'soft'; J.run.softAt = p.Vg; toast(`Soft breakdown at ${p.Vg.toFixed(1)} V: the gate dielectric leaks (I_G = ${si(r.IG, 'A')}). The run goes on; rebuild the sample for clean data.`, 6000); chipState(); }
+    if (r.state === 'soft' && app.S.bdSeen === 'intact') { app.S.bdSeen = 'soft'; J.run.softAt = p.Vg; toast(`Soft breakdown at ${p.Vg.toFixed(1)} V: the gate dielectric leaks (I_G = ${si(r.IG, 'A')}). The run goes on; build a new chip for clean data.`, 6000); chipState(); }
     app.last = { ...r, Vg: p.Vg, run: J.run };
     did++;
   }
@@ -356,7 +381,7 @@ function stopRun() {
 }
 function breakdown(Vg) {
   const J = app.job; app.job = null;
-  app.bdSeen = 'hard';
+  app.S.bdSeen = 'hard';
   setRunButtons(); renderRuns(); renderAll();
   status(`Run ${J.run.id}: hard breakdown of the gate dielectric at ${Vg.toFixed(1)} V.`);
   breakdownNotice();
@@ -366,7 +391,7 @@ function breakdownNotice() {
   openModal(`<h2>Gate dielectric breakdown</h2>
     <p>At V_g = ${(S.bd.at ?? 0).toFixed(1)} V the field in the ${esc(f.worst.name)} (${(f.worst.E / 1e8).toFixed(1)} MV/cm) passed its breakdown strength on this chip (${(f.worst.Ebd / 1e8).toFixed(1)} MV/cm). A conducting path has burnt through the dielectric and the gate is shorted to the graphene: the gate supply sits at its current limit and the gate no longer acts. This chip is ruined.</p>
     <p>${esc(app.dev.mainStack)}: breakdown expected near ${app.dev.vbdNom.toFixed(0)} V (this chip: ${S.vbd.toFixed(0)} V). Stay within the safe range shown in the sweep panel.</p>
-    <div class="actions"><button class="btn" data-close>Close</button><button class="btn primary" id="mNew">Rebuild the sample</button></div>`, (m) => { m.querySelector('#mNew').onclick = () => { closeModal(); rebuildSample(); }; });
+    <div class="actions"><button class="btn" data-close>Close</button><button class="btn primary" id="mNew">Build a new chip</button></div>`, (m) => { m.querySelector('#mNew').onclick = () => { closeModal(); rebuildSample(); }; });
 }
 function singleRead() {
   const ws = wiringState();
@@ -382,7 +407,7 @@ function singleRead() {
   let run = app.runs.find((x) => x.single && x.chip === app.chipCode);
   if (!run) { run = { id: ++app.runCount, single: true, color: RUN_COLORS[(app.runCount - 1) % RUN_COLORS.length], chip: app.chipCode, bias: bias(), probes: JSON.parse(JSON.stringify(app.probes)), electrodes: {}, nsq: app.nsq, pts: [], show: true, t0: app.S.t, sw: null, S: app.S }; forgetCleared(); app.runs.push(run); }
   run.pts.push({ Vg, dir: 1, sweep: run.pts.length + 1, t: app.S.t - run.t0, I: r.I, Vsd: r.Vsd, V12: r.V12, IG: r.IG, bd: r.state, comp: r.inCompliance, nCh: r.nCh, EF: r.EFch, VD: r.VD, nT: r.nT, gLeak: r.gLeak });
-  if (r.state === 'soft' && app.bdSeen === 'intact') { app.bdSeen = 'soft'; toast(`Soft breakdown at ${Vg.toFixed(1)} V: the gate dielectric leaks. Rebuild the sample for clean data.`, 6000); }
+  if (r.state === 'soft' && app.S.bdSeen === 'intact') { app.S.bdSeen = 'soft'; toast(`Soft breakdown at ${Vg.toFixed(1)} V: the gate dielectric leaks. Build a new chip for clean data.`, 6000); }
   app.last = { ...r, Vg, run };
   renderRuns(); renderAll();
 }
@@ -538,7 +563,7 @@ function renderModel() {
   <p>The same displacement D = C<sub>g</sub>V<sub>g</sub> crosses every layer of the stack, so each carries the field</p>
   <div class="eq">E<sub>i</sub> = C<sub>g</sub>V<sub>g</sub> / (ε<sub>0</sub>ε<sub>i</sub>)</div>
   <p>A high-κ layer carries a small field, so the low-κ (or weak) layer breaks first. Breakdown strengths: SiO₂ ≈ 10, Si₃N₄ ≈ 8, hBN ≈ 8, HfO₂ ≈ 5, TiO₂ ≈ 1.5 MV/cm (≈ ±8 % from chip to chip).</p>
-  <p>Past it a conducting path burns through at one spot. <b>Soft breakdown</b>: a leak of ~10 nS from the gate into the ${ch} — a gate current I<sub>G</sub> flows and part of it comes out at the source, so the curves are distorted; the path grows while the field stays high. <b>Hard breakdown</b>: a short; the gate supply hits its current limit and the gate no longer acts. Either way, rebuild the sample.</p></details>`;
+  <p>Past it a conducting path burns through at one spot. <b>Soft breakdown</b>: a leak of ~10 nS from the gate into the ${ch} — a gate current I<sub>G</sub> flows and part of it comes out at the source, so the curves are distorted; the path grows while the field stays high. <b>Hard breakdown</b>: a short; the gate supply hits its current limit and the gate no longer acts. Either way, build a new chip.</p></details>`;
   const trapEq = `<div class="eq">dn<sub>t</sub>/dt = (αC<sub>g</sub>V<sub>g</sub>/e − n<sub>t</sub>)/τ</div>`;
   if (tm) {
     $('modelCard').innerHTML = `${head}
@@ -610,6 +635,11 @@ function renderHidden() {
     ['Trap share α', `${c.alpha.toFixed(3)}`],
     ['τ<sub>fast</sub> / τ<sub>slow</sub>', `${c.tauFast.toFixed(1)} s / ${c.tauSlow.toFixed(0)} s`],
   ];
+  // the contacts, electrode by electrode: now and then one comes out bad
+  const contacts = app.dev.electrodes.filter((e) => e.touches).map((e) => {
+    const q = c.contactQ?.[e.id], g = contactGrade(q);
+    return [`Contact ${e.name}`, g === 'good' ? 'good' : g === 'open' ? '<b style="color:var(--fail)">no contact</b>' : `<b style="color:var(--warn)">${g}</b>: ${(1 / q).toPrecision(2)} × the resistance`];
+  });
   let rows;
   if (tm) {
     const ss = Math.LN10 * KT_EV * (1 + (QE * c.dit) / C) * 1000, rsh = 1 / (QE * c.nRefC * c.mu), rcw = Math.sqrt(c.rhoC * rsh) * 1e3;
@@ -624,6 +654,7 @@ function renderHidden() {
       ['Interface traps D<sub>it</sub>', `${(c.dit / 1e16).toFixed(2)}·10¹² cm⁻²eV⁻¹ (SS ≈ ${ss >= 1000 ? (ss / 1000).toFixed(2) + ' V' : ss.toFixed(0) + ' mV'}/decade)`],
       ...tail,
       ['Contact ρ<sub>c</sub> at 5·10¹² cm⁻²', `${(c.rhoC * 1e12).toFixed(0)} Ω·µm² (R<sub>c</sub>·W ≈ ${rcw.toFixed(1)} kΩ·µm)`],
+      ...contacts,
       ['Breakdown', `${(app.dev.vbdNom * c.ebdScale).toFixed(0)} V`],
     ];
   } else {
@@ -642,6 +673,7 @@ function renderHidden() {
       ...tail,
       f.sub === 'encapsulated' && app.dev.edgeContact.length ? ['Edge contact ρ<sub>edge</sub>', `${(c.rhoEdge * 1e6).toFixed(0)} Ω·µm`] : ['Contact ρ<sub>c</sub>', `${(c.rhoC * 1e12).toFixed(0)} Ω·µm²`],
       ['Doping under the metal', `${(c.pUnder / 1e16).toFixed(1)}·10¹² cm⁻² ${c.pUnder >= 0 ? 'holes' : 'electrons'}`],
+      ...contacts,
       ['Breakdown', `${(app.dev.vbdNom * c.ebdScale).toFixed(0)} V`],
     ];
   }
@@ -731,7 +763,7 @@ function renderLive() {
   if (app.last) tc.setLive(null);
 }
 function renderAll() {
-  chipState();
+  chipState(); renderChips();
   renderCards(); renderSweepSummary(); renderPlots(); renderReadout(); renderDevInfo(); renderHidden(); renderHelper(); pushField();
   $('viewInfo').textContent = viewModeInfo();
   if (viewMode === '3d') iso.draw();
@@ -773,12 +805,13 @@ function openSettings() {
     ${ck('showBand', 'Show the band diagram and the model readings (n, E_F)', 'These are model quantities; they also show where the Dirac point (graphene) or the band edge (MoS₂) is.')}
     ${ck('showMaps', 'Show the FEM field maps (potential, current, carriers)')}
     ${ck('breakdown', 'The gate dielectric can break down (soft leak or hard short)', 'Off: the gate supply is clamped just below the breakdown voltage instead.')}
+    ${ck('badContacts', 'Chips can have bad contacts', 'About one electrode in ten comes out poor (5–100 times the contact resistance), very poor, or with no contact at all. Applies to chips built from now on. Off: every contact is as the recipe makes it.')}
     ${ck('csvModel', 'Include the model columns (n, E_F) in the CSV export')}
     <h4>Chip</h4>
     <div class="row"><span>Chip code</span><input class="field" id="setChip" style="width:7rem;" value="${esc(app.chipCode)}" ${app.dev?.ok ? '' : 'disabled'}><button class="btn small" id="setChipGo" ${app.dev?.ok ? '' : 'disabled'}>Use this chip</button></div>
     <p class="hint">The same recipe and chip code always give the same chip. For a class: give everyone the same code (or none, for a different chip each).</p>
     <h4>Links for a class</h4>
-    <p class="hint">Add to the page address, e.g. <code>?reveal=0&amp;helper=0&amp;lock=1</code>. Keys: reveal, helper, band, maps, breakdown, csvmodel (1 or 0), chip=CODE, example=two|hall|bn|mos2, lock=1.</p>
+    <p class="hint">Add to the page address, e.g. <code>?reveal=0&amp;helper=0&amp;lock=1</code>. Keys: reveal, helper, band, maps, breakdown, badcontacts, csvmodel (1 or 0), chip=CODE, example=two|hall|bn|mos2, lock=1.</p>
     <div class="actions"><button class="btn primary" data-close>Close</button></div>`, (m) => {
     for (const c of m.querySelectorAll('[data-k]')) c.onchange = () => { settings[c.dataset.k] = c.checked; saveSettings(); applySettings(); };
     m.querySelector('#setChipGo').onclick = () => { const v = m.querySelector('#setChip').value.trim().toUpperCase(); if (v) { newChip(v); closeModal(); } };

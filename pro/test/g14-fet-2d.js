@@ -28,6 +28,7 @@ const pick = (id) => ev(`(() => { const s = document.getElementById('moduleSel')
 try {
   section('Built into the Workbench');
   await page.goto(pageUrl('?fresh=1')); await page.sleep(1500);
+  await ev(`localStorage.setItem('gfet-settings', JSON.stringify({ badContacts: false }))`);   // the module's own gates test bad contacts
   const btnBefore = await ev(`getComputedStyle(document.getElementById('btnSettings')).backgroundColor`);
   const L = JSON.parse(await ev(`JSON.stringify(__workbench.modules.list().find((x) => x.id === 'fet-2d'))`));
   check('fet-2d is a built-in module (kind device), labelled "2D FET"', L && L.origin === 'built in' && L.active && L.kind === 'device' && L.label === '2D FET', JSON.stringify(L));

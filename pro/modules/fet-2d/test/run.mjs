@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import { createFabEngine } from '../src/core/ebw.js';
 import { extractDevice } from '../src/core/device.js';
-import { analyseFab, sampleChip, G0_4, E } from '../src/core/fabmodel.js';
+import { analyseFab, sampleChip, drawContacts, contactGrade, G0_4, E } from '../src/core/fabmodel.js';
 import { createChipSession, sweepSchedule } from '../src/core/measure.js';
 import { squaresBetween } from '../src/core/fem.js';
 import { sheetConductivity, densityFromQ, fermiEnergyEV, tmdState, KT_EV } from '../src/core/transport.js';
@@ -176,6 +176,24 @@ const buildR = (rec) => { const e = createFabEngine(); const flow = e.replay(rec
   const multi = load('two-terminal.json'); multi.steps.find((s) => s.type === 'transfer_2d').params.layerThick = 3;
   const dm = buildR(multi);
   check('3 nm of graphene: measured as a monolayer, with a warning', dm.ok && dm.chLayers > 1 && dm.checks.some((c) => c.level === 'warn' && /Few-layer graphene/.test(c.title)));
+}
+// ---------------------------------------------------------------- bad contacts
+{
+  const all = []; for (let k = 0; k < 4000; k++) all.push(...drawContacts('S' + k, 4, 0.1));
+  const bad = all.filter((q) => q !== 1), open = bad.filter((q) => q === 0), frac = bad.length / all.length;
+  check('about one contact in ten is bad; of those roughly one in seven has no contact', frac > 0.085 && frac < 0.115 && open.length / bad.length > 0.1 && open.length / bad.length < 0.2 && bad.every((q) => q === 0 || (q < 0.21 && q > 3e-5)), `${(100 * frac).toFixed(1)} % bad, ${(100 * open.length / bad.length).toFixed(0)} % of them open`);
+  check('with bad contacts switched off every contact is as made, and the rest of the chip is the same', drawContacts('X', 4, 0).every((q) => q === 1) && sampleChip(analyseFab(load('two-terminal.json'), two), 'X', { nElec: 2, pBad: 0.1 }).nImp === sampleChip(analyseFab(load('two-terminal.json'), two), 'X').nImp);
+  check('grades: good, poor, very poor, open', contactGrade(1) === 'good' && contactGrade(0.05) === 'poor' && contactGrade(1e-3) === 'very poor' && contactGrade(0) === 'open');
+  const fab = analyseFab(load('two-terminal.json'), two), bias = { mode: 'V', value: 0.01, compliance: 1e-3 };
+  const R2 = (cq) => { const chip = sampleChip(fab, 'TEST'); chip.contactQ = cq; const S = createChipSession(two, chip); S.hold(20, 1); const r = S.read(S.wire(probesAt(two, { S: [0, 0.3, 0.5], D: [1, 0.7, 0.5] })), bias); return r.Vsd / r.I; };
+  const good = R2([1, 1]), poor = R2([1, 0.02]), none = R2([1, 0]);
+  check('a poor contact (× 50) raises the two-probe resistance', poor > 1.5 * good && poor < 300 * good, `${(good / 1e3).toFixed(2)} kΩ → ${(poor / 1e3).toFixed(1)} kΩ`);
+  check('no contact: no current to speak of', Math.abs(none) > 1e8, `${none.toExponential(1)} Ω`);
+  const hall = build(load('hall-bar.json')), fabH = analyseFab(load('hall-bar.json'), hall);
+  const R4 = (cq) => { const chip = sampleChip(fabH, 'TEST'); chip.contactQ = cq; const S = createChipSession(hall, chip); S.hold(20, 1); let s = 0; const w = S.wire(probesAt(hall, { S: [0, 0.3, 0.5], D: [3, 0.7, 0.5], V1: [1, 0.5, 0.8], V2: [2, 0.5, 0.8] })); for (let k = 0; k < 20; k++) { const r = S.read(w, { mode: 'I', value: 1e-7, compliance: 2 }); s += r.V12 / r.I / 20; } return s; };
+  const a4 = R4([1, 1, 1, 1]), b4 = R4([1, 0.01, 1, 1]), c4 = R4([1, 0, 1, 1]);
+  check('a poor contact under a voltmeter needle does not change the four-probe reading', near(b4, a4, 0.01), `${a4.toFixed(1)} Ω vs ${b4.toFixed(1)} Ω`);
+  check('… but a needle on an electrode with no contact floats: the reading is unrelated to the device', Math.abs(c4 - a4) > 0.5 * Math.abs(a4), `${a4.toFixed(0)} Ω vs ${c4.toFixed(0)} Ω`);
 }
 console.log(`\n2D FET: ${pass} passed, ${fail} failed — ${fail ? 'FAILURES' : 'ALL CLEAR'}`);
 process.exit(fail ? 1 : 0);

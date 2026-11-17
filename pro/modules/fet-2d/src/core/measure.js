@@ -153,7 +153,11 @@ export function createChipSession(dev, chip) {
     const rel = () => 1 + chip.noiseRel * gauss() + S.drift * 0.2;
     const In = I * rel() + 2e-12 * gauss(), Vn = V * rel() + 0.5e-6 * gauss();
     const v12 = Number.isFinite(L.v1) && Number.isFinite(L.v2) ? V * (L.v1 - L.v2) + (L.B ? L.B.v1 - L.B.v2 : 0) : NaN;
-    const V12 = Number.isFinite(v12) ? v12 * rel() + 0.5e-6 * gauss() : NaN;
+    let V12 = Number.isFinite(v12) ? v12 * rel() + 0.5e-6 * gauss() : NaN;
+    // a voltmeter needle on an electrode with no contact to the channel floats: it reads a wandering
+    // pick-up voltage that has nothing to do with the device (a poor contact is fine for a voltmeter)
+    const open = (w) => w && chip.contactQ && chip.contactQ[w.e] === 0;
+    if (Number.isFinite(V12) && (open(wiring.V1) || open(wiring.V2))) { S.vFloat = 0.97 * (S.vFloat || 0) + 3e-4 * gauss(); V12 = S.vFloat; }
     return { I: In, Vsd: Vn, V12, IG: IG + 5e-13 * gauss(), state: S.bd.state, inCompliance, nCh: L.st.nCh, EFch: L.st.EFch, nT: L.nT, gLeak: L.B ? S.bd.g : 0, VD: diracVoltage(dev, chip, L.nT), iters: L.iters };
   };
 

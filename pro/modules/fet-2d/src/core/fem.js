@@ -52,13 +52,16 @@ export function buildFem(dev, chip, { metal = true } = {}) {
   }
   const couples = [];   // [gi, mi, conductance]
   if (metal) {
+    // this chip's contacts, electrode by electrode (chip.contactQ: 1 = as made, 0 = open; an open contact
+    // keeps a vanishing conductance so that its metal is not cut loose from the equations)
+    const q = (e) => { const f = chip.contactQ?.[e]; return f == null ? 1 : Math.max(f, 1e-12); };
     const gc = (h * h) / chip.rhoC;
-    for (let c = 0; c < dev.N; c++) if (dev.gr[c] && dev.topContact[c] && dev.metal[c]) for (const p of corners(c)) couples.push([gNode[p], mNode[p], gc / 4]);
+    for (let c = 0; c < dev.N; c++) if (dev.gr[c] && dev.topContact[c] && dev.metal[c]) for (const p of corners(c)) couples.push([gNode[p], mNode[p], (gc / 4) * q(dev.elec[c])]);
     const ge = h / chip.rhoEdge;
     for (const ec of dev.edgeContact) {
       const cx = ec.c % W, cz = (ec.c / W) | 0, nx = ec.n % W, nz = (ec.n / W) | 0, [p00, p10, p11, p01] = corners(ec.c);
       const shared = nx > cx ? [p10, p11] : nx < cx ? [p00, p01] : nz > cz ? [p01, p11] : [p00, p10];
-      for (const p of shared) if (gNode[p] >= 0 && mNode[p] >= 0) couples.push([gNode[p], mNode[p], ge / 2]);
+      for (const p of shared) if (gNode[p] >= 0 && mNode[p] >= 0) couples.push([gNode[p], mNode[p], (ge / 2) * q(ec.e)]);
     }
     for (const [a, b] of couples) { add(a, a); add(b, b); add(a, b); add(b, a); }
   }

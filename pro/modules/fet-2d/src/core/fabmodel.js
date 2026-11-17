@@ -210,8 +210,29 @@ export function analyseFab(recipe, dev) {
 export const N_REF = 1e16;   // 10¹² cm⁻²: where density-independent resistivities are quoted as mobilities
 export const N_THERMAL_300 = (Math.PI / 6) * ((0.025852 * E) / (HBAR * 1.0e6)) ** 2;   // m⁻²: (π/6)(kT/ħv_F)² at 300 K
 
-// one chip: central values × a seeded spread. All in SI from here on.
-export function sampleChip(fab, seed) {
+// one chip: central values × a seeded spread, and its contacts. opts.pBad: the chance that a contact came
+// out bad (0 = every contact as the recipe makes it); opts.nElec: the number of electrodes.
+export function sampleChip(fab, seed, opts = {}) {
+  const chip = sampleChipCore(fab, seed);
+  chip.contactQ = drawContacts(seed, opts.nElec || 0, opts.pBad || 0);
+  return chip;
+}
+// Bad contacts happen: resist left under the metal, a film that did not wet, a lift-off that tore the
+// metal at the step. Per electrode, the factor on its contact conductance: 1 = as the recipe makes it;
+// "poor" 5–100 times more resistive; "very poor" 300–10⁴ times; 0 = no contact at all. Of the bad ones
+// about half are poor, a third very poor, the rest open. Its own random stream, so that switching bad
+// contacts on or off leaves the rest of the chip as it was.
+export function drawContacts(seed, nElec, pBad) {
+  const r = createRng('contacts:' + seed), out = [];
+  for (let e = 0; e < nElec; e++) {
+    const u = r.uniform(), v = r.uniform(), w = r.uniform();
+    out.push(u >= pBad ? 1 : v < 0.15 ? 0 : v < 0.45 ? 10 ** -(2.5 + 1.5 * w) : 10 ** -(0.7 + 1.3 * w));
+  }
+  return out;
+}
+export const contactGrade = (q) => (q === 1 || q == null ? 'good' : q === 0 ? 'open' : q < 10 ** -2.4 ? 'very poor' : 'poor');
+// All in SI from here on.
+function sampleChipCore(fab, seed) {
   const r = createRng('chip:' + seed), c = fab.central;
   if (fab.kind === 'tmd') {
     const parts = { imp: c.muImp * r.spread(0.3), ph: c.muPh * r.spread(0.1), spp: c.muSpp * r.spread(0.15), sr: c.muSr * r.spread(0.25) };
