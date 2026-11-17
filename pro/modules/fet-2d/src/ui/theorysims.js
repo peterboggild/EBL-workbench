@@ -85,7 +85,7 @@ function scatter(p, D) {
 
 // ------------------------------------------------------------------ 2. diffusive → ballistic
 function crossover(el) {
-  const S = stage(el, 640, 250), { cx } = S, X0 = 60, L = 520, Y0 = 16, Wc = 130, V = 190, N = 70, rnd = rng(5);
+  const S = stage(el, 640, 312), { cx } = S, X0 = 60, L = 520, Y0 = 16, Wc = 130, V = 190, N = 70, rnd = rng(5);
   let D = [], lmfp = 0, sv = null, nT = 0, nR = 0, settle = 0;
   const P = [];
   const spawn = (p) => { const ph = Math.asin(2 * rnd() - 1); p.x = 0.5; p.y = rnd() * Wc; p.vx = V * Math.cos(ph); p.vy = V * Math.sin(ph); p.trail = []; p.hit = 0; return p; };
@@ -120,7 +120,7 @@ function crossover(el) {
       this.T = T; this.Tth = Tth;
     },
     draw() {
-      S.fit(); cx.clearRect(0, 0, 640, 250);
+      S.fit(); cx.clearRect(0, 0, 640, 312);
       cx.fillStyle = '#f8fafc'; cx.fillRect(X0, Y0, L, Wc); cx.strokeStyle = '#94a3b8'; cx.lineWidth = 1; cx.strokeRect(X0, Y0, L, Wc);
       cx.fillStyle = GOLD; cx.fillRect(X0 - 34, Y0, 34, Wc); cx.fillRect(X0 + L, Y0, 34, Wc);
       label(cx, X0 - 17, Y0 + Wc / 2 + 5, 'S', { align: 'center', bold: true, size: 15, color: INK }); label(cx, X0 + L + 17, Y0 + Wc / 2 + 5, 'D', { align: 'center', bold: true, size: 15, color: INK });
@@ -131,15 +131,26 @@ function crossover(el) {
         cx.fillStyle = BLUE; cx.beginPath(); cx.arc(p.x, p.y, 2.6, 0, TAU); cx.fill();
       }
       cx.restore();
-      // R / R_ballistic = 1 + L / ((π/2)·l) against L/l, with the measured point
-      const gx = X0, gy = Y0 + Wc + 22, gw = L, gh = 60, lx = (r) => gx + ((Math.log10(r) + 1.3) / 2.6) * gw, ry = (R) => gy + gh - (Math.log10(R) / 1.6) * gh;
-      label(cx, gx - 6, gy + 10, 'R / R', { align: 'right', size: 11 }); label(cx, gx - 6, gy + 22, 'ballistic', { align: 'right', size: 9 });
-      cx.strokeStyle = '#d1d5db'; cx.strokeRect(gx, gy, gw, gh);
-      cx.strokeStyle = RED; cx.lineWidth = 1.6; cx.beginPath(); for (let i = 0; i <= 60; i++) { const r = 10 ** (-1.3 + (2.6 * i) / 60), R = 1 + 1 / ((Math.PI / 2) * r); i ? cx.lineTo(lx(r), ry(R)) : cx.moveTo(lx(r), ry(R)); } cx.stroke();
-      for (const [r, t] of [[0.1, 'l = L/10'], [1, 'l = L'], [10, 'l = 10 L']]) { cx.strokeStyle = '#e5e7eb'; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(lx(r), gy); cx.lineTo(lx(r), gy + gh); cx.stroke(); label(cx, lx(r), gy + gh + 13, t, { align: 'center', size: 10 }); }
-      label(cx, gx + 6, gy + 13, 'diffusive: R ∝ L / l', { size: 10, color: '#6b7280' }); label(cx, gx + gw - 6, gy + gh - 6, 'ballistic: R does not depend on l', { size: 10, color: '#6b7280', align: 'right' });
+      // R / R_ballistic = 1 + L / ((π/2)·ℓ) against ℓ/L (logarithmic), on a linear axis from zero, with its two
+      // limits and the counted point
+      const gx = X0, gy = Y0 + Wc + 26, gw = L, gh = 118, RMAX = 9, lx = (r) => gx + ((Math.log10(r) + 1.3) / 2.6) * gw, ry = (R) => gy + gh - (Math.min(R, RMAX * 1.05) / RMAX) * gh;
+      const Rdiff = (r) => 1 / ((Math.PI / 2) * r);
+      cx.save(); cx.beginPath(); cx.rect(gx, gy - 1, gw, gh + 2); cx.clip();
+      for (const [r] of [[0.1], [1], [10]]) { cx.strokeStyle = '#eef0f3'; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(lx(r), gy); cx.lineTo(lx(r), gy + gh); cx.stroke(); }
+      const curve = (f, col, dash, wd) => { cx.strokeStyle = col; cx.lineWidth = wd; cx.setLineDash(dash); cx.beginPath(); for (let i = 0; i <= 80; i++) { const r = 10 ** (-1.3 + (2.6 * i) / 80); i ? cx.lineTo(lx(r), ry(f(r))) : cx.moveTo(lx(r), ry(f(r))); } cx.stroke(); cx.setLineDash([]); };
+      curve(() => 1, GREEN, [6, 4], 1.6);                         // ballistic limit
+      curve(Rdiff, BLUE, [6, 4], 1.6);                            // diffusive limit
+      curve((r) => 1 + Rdiff(r), RED, [], 2.2);                   // their sum
+      cx.restore();
+      cx.strokeStyle = '#9aa1ad'; cx.lineWidth = 1; cx.strokeRect(gx, gy, gw, gh);
+      for (const R of [0, 1, 5]) { label(cx, gx - 5, ry(R) + 4, String(R), { align: 'right', size: 10 }); cx.strokeStyle = '#9aa1ad'; cx.beginPath(); cx.moveTo(gx - 3, ry(R)); cx.lineTo(gx, ry(R)); cx.stroke(); }
+      cx.save(); cx.translate(gx - 34, gy + gh / 2); cx.rotate(-Math.PI / 2); label(cx, 0, 0, 'R / R ballistic', { align: 'center', size: 11 }); cx.restore();
+      for (const [r, t] of [[0.1, 'ℓ = L / 10'], [1, 'ℓ = L'], [10, 'ℓ = 10 L']]) label(cx, lx(r), gy + gh + 14, t, { align: 'center', size: 11 });
+      label(cx, lx(0.55), ry(7.2), 'diffusive limit: R ∝ L / ℓ', { size: 11, color: BLUE }); label(cx, gx + gw - 8, ry(1) - 7, 'ballistic limit: R does not depend on ℓ', { size: 11, color: GREEN, align: 'right' });
+      label(cx, lx(1.1), ry(3.4), 'sum of the two', { size: 11, color: RED });
       const r = lmfp / L;
-      if (Number.isFinite(this.T) && this.T > 0) { cx.fillStyle = BLUE; cx.beginPath(); cx.arc(lx(r), ry(Math.min(40, 1 / this.T)), 5, 0, TAU); cx.fill(); cx.strokeStyle = '#fff'; cx.lineWidth = 1.5; cx.stroke(); }
+      cx.strokeStyle = '#6b7280'; cx.lineWidth = 1; cx.setLineDash([2, 3]); cx.beginPath(); cx.moveTo(lx(r), gy); cx.lineTo(lx(r), gy + gh); cx.stroke(); cx.setLineDash([]);
+      if (Number.isFinite(this.T) && this.T > 0) { cx.fillStyle = INK; cx.beginPath(); cx.arc(lx(r), ry(1 / this.T), 5.5, 0, TAU); cx.fill(); cx.strokeStyle = '#fff'; cx.lineWidth = 1.8; cx.stroke(); }
     },
   };
 }
