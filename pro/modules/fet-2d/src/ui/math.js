@@ -26,7 +26,7 @@ function parse(s, i = 0, stop = '') {
       const raw = () => { while (s[i] === ' ') i++; const j = s.indexOf('}', i); const t = s.slice(i + 1, j); i = j + 1; return t; };
       if (name === 'frac') { const a = arg(), b = arg(); return `<mfrac><mrow>${a.html}</mrow><mrow>${b.html}</mrow></mfrac>`; }
       if (name === 'sqrt') { const a = arg(); return `<msqrt>${a.html}</msqrt>`; }
-      if (name === 'text') return `<mtext>${esc(raw())}</mtext>`;
+      if (name === 'text') return `<mtext>${esc(raw()).replace(/^ | $/g, ' ')}</mtext>`;   // MathML trims spaces at the ends of text: keep them
       if (name === 'op') return `<mi mathvariant="normal">${esc(raw())}</mi>`;
       if (name === ',') return '<mspace width="0.17em"/>';
       if (name === ';') return '<mspace width="0.28em"/>';

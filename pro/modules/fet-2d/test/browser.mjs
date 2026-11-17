@@ -127,10 +127,23 @@ try {
   // ---- the theory window follows the material, with MathML equations and figures
   const theory = async () => { await p.clickEl('#btnTheory'); await sleep(300); const r = JSON.parse(await p.eval(`(() => { const m = document.getElementById('modal'); return JSON.stringify({ shown: document.getElementById('modalBack').classList.contains('show'), steps: m.querySelectorAll('.thstep').length, block: m.querySelectorAll('.eq math[display=block]').length, inline: m.querySelectorAll('p math:not([display])').length, figs: m.querySelectorAll('figure svg').length, scroll: m.scrollHeight > 3 * m.clientHeight, wide: m.getBoundingClientRect().width, font: getComputedStyle(m).fontFamily, text: m.textContent }); })()`)); await p.eval(`document.querySelector('#modal [data-close]').click()`); return r; };
   const thG = await theory();
-  check('The field effect, step by step: a scrollable window with ten steps, figures and MathML equations', thG.shown && thG.steps === 11 && thG.figs === 4 && thG.block >= 20 && thG.inline >= 40 && thG.scroll && thG.wide > 500 && !/Times/.test(thG.font), JSON.stringify({ ...thG, text: undefined }));
+  check('The field effect, step by step: a scrollable window with ten steps, figures and MathML equations', thG.shown && thG.steps === 11 && thG.figs === 5 && thG.block >= 20 && thG.inline >= 40 && thG.scroll && thG.wide > 500 && !/Times/.test(thG.font), JSON.stringify({ ...thG, text: undefined }));
   check('… for graphene between hBN: Dirac cone, edge contact, partly ballistic', /Dirac point/.test(thG.text) && /edge contact/.test(thG.text) && /partly ballistic/.test(thG.text) && /hBN 12 nm/.test(thG.text) && !/Schottky/.test(thG.text));
   check('… it ends with Drude, Boltzmann, the mean free path and the ballistic limit', /Drude/.test(thG.text) && /Boltzmann/.test(thG.text) && /mean free path/.test(thG.text) && /Landauer/.test(thG.text));
   check('The model and This chip cards use MathML for their symbols too', await p.eval(`document.querySelectorAll('#modelCard math').length > 15 && document.querySelectorAll('#hiddenCard math').length > 5 && !document.querySelector('#modelCard sub')`));
+  // the small simulations inside the window run and show their readings
+  await p.clickEl('#btnTheory'); await sleep(300);
+  const simRun = async (n, wait) => { await p.eval(`(() => { const m = document.getElementById('modal'), e = m.querySelector('[data-sim="${n}"]'); m.scrollTop += e.getBoundingClientRect().top - m.getBoundingClientRect().top - 120; })()`); await sleep(wait); return JSON.parse(await p.eval(`(() => { const e = document.querySelector('[data-sim="${n}"]'), c = e.querySelector('canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let ink = 0; for (let i = 0; i < d.length; i += 40) if (d[i + 3] > 0 && (d[i] < 200 || d[i + 1] < 200)) ink++; return JSON.stringify({ ink, text: e.querySelector('.thsim-ctl').textContent }); })()`)); };
+  const sD = await simRun('drude', 1500), sT = await simRun('traps', 800);
+  check('the Drude and the trap simulations run in the window', sD.ink > 50 && /→ 0\.50/.test(sD.text) && sT.ink > 50 && /effective gate voltage/.test(sT.text), JSON.stringify({ d: sD.ink, t: sT.ink }));
+  await p.eval(`document.querySelector('[data-sim="crossover"] [data-in="mfp"]').value = 1`);
+  const sX = await simRun('crossover', 9000);
+  const Tx = +(/(\d+) % reach the drain/.exec(sX.text) || [])[1];
+  check('fixed scatterers: with a mean free path of ten channel lengths nearly all carriers reach the drain, as the formula says', Tx > 80 && /ballistic/.test(sX.text) && /theory ≈ 94 %/.test(sX.text), sX.text.slice(-90));
+  await p.eval(`document.querySelector('[data-sim="hallbar"] [data-in="B"]').value = 0.5`);
+  const sH = await simRun('hallbar', 4000);
+  check('the ballistic Hall bar: a magnetic field bends the paths (cyclotron radius shown)', sH.ink > 50 && /cyclotron radius 0\.\d+ × the channel width/.test(sH.text), sH.text);
+  await p.eval(`document.querySelector('#modal [data-close]').click()`);
   await loadEx('mos2');
   const thM = await theory();
   check('… for MoS₂: a gap, a threshold voltage, Schottky contacts, far from ballistic', thM.steps === 11 && /gap/.test(thM.text) && /threshold voltage/.test(thM.text) && /Schottky/.test(thM.text) && /as far from ballistic/.test(thM.text) && !/Dirac voltage/.test(thM.text));

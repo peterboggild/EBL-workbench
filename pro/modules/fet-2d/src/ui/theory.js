@@ -71,36 +71,65 @@ function figCapacitor(stack, chName) {
     <line x1="${x0 - 14}" x2="${x0 - 14}" y1="${yCh + 6}" y2="${yG - 1}" stroke="${INK}" marker-start="url(#tha)" marker-end="url(#tha)"/>${txt(x0 - 20, (yCh + yG) / 2 + 4, 'd', 'text-anchor="end" font-style="italic"')}`,
   `The transistor is a parallel-plate capacitor: the gate is one plate, the ${chName} the other, the dielectric lies between. A positive gate voltage puts positive charge on the gate and the same amount of negative charge (electrons) in the channel.`);
 }
+// σ(V_g) and, beside it, ρ = 1/σ: the same data, the way a resistance measurement shows them
 function figSigma(tmd) {
-  const x0 = 60, x1 = 560, y0 = 190, y1 = 28, X = (v) => x0 + ((v + 30) / 60) * (x1 - x0), Y = (s) => y0 - s * (y0 - y1);
-  const ax = `${arrowDef}<line x1="${x0}" x2="${x1 + 14}" y1="${y0}" y2="${y0}" stroke="${INK}" marker-end="url(#tha)"/><line x1="${x0}" x2="${x0}" y1="${y0}" y2="${y1 - 12}" stroke="${INK}" marker-end="url(#tha)"/>${txt(x1 + 18, y0 + 4, 'V<tspan baseline-shift="sub" font-size="10">g</tspan>')}${txt(x0 - 8, y1 - 16, 'σ', 'text-anchor="end"')}<line x1="${X(0)}" x2="${X(0)}" y1="${y0}" y2="${y0 + 5}" stroke="${INK}"/>${txt(X(0), y0 + 18, '0', 'text-anchor="middle" font-size="12"')}`;
-  const path = (f, o) => { let d = ''; for (let v = -30; v <= 30; v += 0.5) d += `${v === -30 ? 'M' : 'L'}${X(v).toFixed(1)} ${Y(Math.min(1.02, f(v))).toFixed(1)}`; return `<path d="${d}" fill="none" ${o}/>`; };
+  const SUBG = 'V<tspan dy="3" font-size="10">g</tspan>';
+  const panel = (x0, x1, ylab, f, f2, marks) => {
+    const y0 = 190, y1 = 30, X = (v) => x0 + ((v + 30) / 60) * (x1 - x0), Y = (s) => y0 - Math.min(1.06, s) * (y0 - y1);
+    const path = (g, o) => { let d = ''; for (let v = -30; v <= 30; v += 0.5) d += `${v === -30 ? 'M' : 'L'}${X(v).toFixed(1)} ${Y(g(v)).toFixed(1)}`; return `<path d="${d}" fill="none" ${o}/>`; };
+    return `<line x1="${x0}" x2="${x1 + 12}" y1="${y0}" y2="${y0}" stroke="${INK}" marker-end="url(#tha)"/><line x1="${x0}" x2="${x0}" y1="${y0}" y2="${y1 - 12}" stroke="${INK}" marker-end="url(#tha)"/>
+      ${txt(x1 + 16, y0 + 4, SUBG)}${txt(x0 - 8, y1 - 14, ylab, 'text-anchor="end"')}<line x1="${X(0)}" x2="${X(0)}" y1="${y0}" y2="${y0 + 5}" stroke="${INK}"/>${txt(X(0), y0 + 18, '0', 'text-anchor="middle" font-size="12"')}
+      ${path(f, `stroke="${BLUE}" stroke-width="2.2"`)}${path(f2, `stroke="${BLUE}" stroke-width="1.5" stroke-dasharray="6 4"`)}${marks(X, Y, y0)}`;
+  };
+  const v0 = tmd ? -6 : 6, name = tmd ? 'th' : 'D';
+  const mark0 = (X, Y, y0) => `<line x1="${X(v0)}" x2="${X(v0)}" y1="${y0}" y2="${y0 + 5}" stroke="${RED}" stroke-width="2"/>${txt(X(v0), y0 + 18, `V<tspan dy="3" font-size="10">${name}</tspan>`, `text-anchor="middle" fill="${RED}"`)}`;
+  let a, b;
   if (tmd) {
-    const f = (v0) => (v) => Math.max(0, (v - v0) / 42);
-    return svg(620, 225, `${ax}${path(f(-6), `stroke="${BLUE}" stroke-width="2.2"`)}${path(f(1), `stroke="${BLUE}" stroke-width="1.6" stroke-dasharray="6 4"`)}
-      <line x1="${X(-6)}" x2="${X(-6)}" y1="${y0}" y2="${y0 + 5}" stroke="${RED}" stroke-width="2"/>${txt(X(-6), y0 + 18, 'V<tspan baseline-shift="sub" font-size="10">th</tspan>', `text-anchor="middle" fill="${RED}"`)}
-      ${txt(X(-22), Y(0.07), 'off: no carriers', 'text-anchor="middle" fill="#555" font-size="12"')}${txt(X(16), Y(0.62), 'slope = C<tspan baseline-shift="sub" font-size="10">g</tspan>·μ', `fill="${BLUE}" text-anchor="end"`)}
-      <line x1="${X(-3.5)}" x2="${X(2.5)}" y1="${Y(0.2)}" y2="${Y(0.2)}" stroke="${INK}" marker-start="url(#tha)" marker-end="url(#tha)"/>${txt(X(4), Y(0.2) + 4, 'V<tspan baseline-shift="sub" font-size="10">hys</tspan>: sweeping back (dashed)', 'font-size="12"')}`,
-    'The simple picture for MoS₂: no conductivity below the threshold voltage, a straight line above it. The slope gives the mobility. Trapped charge shifts the threshold between the two sweep directions.');
+    const s = (d) => (v) => Math.max(0, (v - v0 - d) / 42), r = (d) => (v) => (v - v0 - d > 0.4 ? Math.min(1.06, 4.4 / (v - v0 - d)) : 1.06);
+    a = panel(48, 270, 'σ', s(0), s(7), (X, Y, y0) => `${mark0(X, Y, y0)}${txt(X(-21), Y(0.07), 'off', 'text-anchor="middle" fill="#555" font-size="12"')}${txt(X(8), Y(0.6), 'slope = C<tspan dy="3" font-size="10">g</tspan><tspan dy="-3"> μ</tspan>', `fill="${BLUE}" text-anchor="end" font-size="12"`)}`);
+    b = panel(360, 582, 'ρ = 1/σ', r(0), r(7), (X, Y, y0) => `${mark0(X, Y, y0)}${txt(X(-19), Y(0.9), 'off: ρ → ∞', 'text-anchor="middle" fill="#555" font-size="12"')}${txt(X(20), Y(0.3), 'on', 'text-anchor="middle" fill="#555" font-size="12"')}`);
+  } else {
+    const s = (d) => (v) => Math.sqrt(((v - v0 - d) / 30) ** 2 * 0.72 + 0.012), r = (d) => (v) => 0.104 / s(d)(v);
+    a = panel(48, 270, 'σ', s(0), s(5), (X, Y, y0) => `${mark0(X, Y, y0)}${txt(X(-23), Y(0.5), 'holes', 'text-anchor="middle" fill="#555" font-size="12"')}${txt(X(19), Y(0.62), 'electrons', 'text-anchor="middle" fill="#555" font-size="12"')}${txt(X(13), Y(0.04), 'σ<tspan dy="3" font-size="10">min</tspan>', 'font-size="12"')}`);
+    b = panel(360, 582, 'ρ = 1/σ', r(0), r(5), (X, Y, y0) => `${mark0(X, Y, y0)}${txt(X(-18), Y(0.3), 'holes', 'text-anchor="middle" fill="#555" font-size="12"')}${txt(X(22), Y(0.52), 'electrons', 'text-anchor="middle" fill="#555" font-size="12"')}${txt(X(-3), Y(0.98), 'peak: 1/σ<tspan dy="3" font-size="10">min</tspan>', 'font-size="12" text-anchor="end"')}`);
   }
-  const f = (v0) => (v) => Math.sqrt(((v - v0) / 30) ** 2 * 0.72 + 0.012);
-  return svg(620, 225, `${ax}${path(f(6), `stroke="${BLUE}" stroke-width="2.2"`)}${path(f(11), `stroke="${BLUE}" stroke-width="1.6" stroke-dasharray="6 4"`)}
-    <line x1="${X(6)}" x2="${X(6)}" y1="${y0}" y2="${y0 + 5}" stroke="${RED}" stroke-width="2"/>${txt(X(6), y0 + 18, 'V<tspan baseline-shift="sub" font-size="10">D</tspan>', `text-anchor="middle" fill="${RED}"`)}
-    ${txt(X(-23), Y(0.5), 'holes', 'text-anchor="middle" fill="#555" font-size="12"')}${txt(X(17), Y(0.6), 'electrons', 'text-anchor="middle" fill="#555" font-size="12"')}
-    ${txt(X(-8), Y(0.25), 'slope = −C<tspan baseline-shift="sub" font-size="10">g</tspan>·μ', `fill="${BLUE}" text-anchor="end" font-size="12"`)}${txt(X(22), Y(0.3), 'slope = +C<tspan baseline-shift="sub" font-size="10">g</tspan>·μ', `fill="${BLUE}" font-size="12"`)}
-    ${txt(X(6), Y(0.2), 'σ<tspan baseline-shift="sub" font-size="10">min</tspan>', 'font-size="12" text-anchor="middle"')}`,
-  'The simple picture for graphene: the conductivity rises linearly on both sides of the Dirac point, with holes on the left and electrons on the right. The slope gives the mobility. Trapped charge shifts the Dirac point between the two sweep directions (dashed: sweeping back).');
+  return svg(620, 222, `${arrowDef}${a}${b}`, tmd
+    ? 'The simple picture for MoS₂. Left, the conductivity: nothing below the threshold voltage, a straight line above it, whose slope gives the mobility. Right, the same as a resistivity, which is what a resistance measurement shows: very large when off, falling as 1/(V<sub>g</sub> − V<sub>th</sub>) when on. Dashed: sweeping back, shifted by the trapped charge (step 6).'
+    : 'The simple picture for graphene. Left, the conductivity: a V around the Dirac point, with holes on the left and electrons on the right; the slopes give the mobility. Right, the same as a resistivity, which is what a resistance measurement shows: a peak at the Dirac point, the usual way to find it. Dashed: sweeping back, shifted by the trapped charge (step 6).');
+}
+// the channel seen from above: length L between the contacts, width W, and the squares the current crosses
+function figDevice(chName) {
+  const cx0 = 170, cx1 = 470, cy0 = 62, cy1 = 122, n = 5, sq = (cx1 - cx0) / n;
+  let sqs = ''; for (let i = 1; i < n; i++) sqs += `<line x1="${cx0 + i * sq}" x2="${cx0 + i * sq}" y1="${cy0}" y2="${cy1}" stroke="#64748b" stroke-dasharray="4 3"/>`;
+  let nums = ''; for (let i = 0; i < n; i++) nums += txt(cx0 + (i + 0.5) * sq, (cy0 + cy1) / 2 + 5, String(i + 1), 'text-anchor="middle" fill="#fff" font-size="13"');
+  return svg(620, 190, `${arrowDef}
+    <rect x="${cx0}" y="${cy0}" width="${cx1 - cx0}" height="${cy1 - cy0}" fill="#4b5563" stroke="${INK}"/>${sqs}${nums}
+    <rect x="80" y="32" width="${cx0 - 80}" height="120" fill="${GOLD}" stroke="#8a6d00"/>${txt(125, 98, 'S', 'text-anchor="middle" font-weight="700" font-size="17"')}
+    <rect x="${cx1}" y="32" width="90" height="120" fill="${GOLD}" stroke="#8a6d00"/>${txt(cx1 + 45, 98, 'D', 'text-anchor="middle" font-weight="700" font-size="17"')}
+    <line x1="${cx0 + 2}" x2="${cx1 - 2}" y1="150" y2="150" stroke="${INK}" marker-start="url(#tha)" marker-end="url(#tha)"/>${txt((cx0 + cx1) / 2, 170, 'L', 'text-anchor="middle" font-style="italic" font-size="15"')}
+    <line x1="${cx1 + 100}" x2="${cx1 + 100}" y1="${cy0 + 2}" y2="${cy1 - 2}" stroke="${INK}" marker-start="url(#tha)" marker-end="url(#tha)"/><line x1="${cx1 + 92}" x2="${cx1 + 108}" y1="${cy0}" y2="${cy0}" stroke="${INK}"/><line x1="${cx1 + 92}" x2="${cx1 + 108}" y1="${cy1}" y2="${cy1}" stroke="${INK}"/>${txt(cx1 + 110, (cy0 + cy1) / 2 + 5, 'W', 'font-style="italic" font-size="15"')}
+    <path d="M30 92H76" stroke="${INK}" marker-end="url(#tha)"/>${txt(28, 84, 'I', 'font-style="italic" font-size="14"')}
+    ${txt((cx0 + cx1) / 2, 50, `${chName} channel, seen from above`, 'text-anchor="middle" font-size="12" fill="#555"')}`,
+  'The channel from above. Its length L is the distance between the contacts, its width W the size across the current. Here L/W = 5: the current crosses five squares in a row, so the resistance is five times the sheet resistance.');
 }
 function figChain(chName) {
-  const y = 70, res = (x, w, label, col) => `<rect x="${x}" y="${y - 13}" width="${w}" height="26" fill="${col}" stroke="${INK}" rx="3"/>${txt(x + w / 2, y + 5, label, 'text-anchor="middle"')}`;
-  return svg(620, 150, `<line x1="40" x2="580" y1="${y}" y2="${y}" stroke="${INK}"/>
+  const y = 62, res = (x, w, label, col) => `<rect x="${x}" y="${y - 14}" width="${w}" height="28" fill="${col}" stroke="${INK}" rx="3"/>${txt(x + w / 2, y + 5, label, 'text-anchor="middle"')}`;
+  const sb = (s) => `<tspan dy="3" font-size="10">${s}</tspan><tspan dy="-3"> </tspan>`;
+  return svg(620, 172, `<line x1="40" x2="580" y1="${y}" y2="${y}" stroke="${INK}"/>
     <circle cx="40" cy="${y}" r="13" fill="${RED}"/>${txt(40, y + 5, 'S', 'text-anchor="middle" fill="#fff" font-weight="700"')}<circle cx="580" cy="${y}" r="13" fill="${BLUE}"/>${txt(580, y + 5, 'D', 'text-anchor="middle" fill="#fff" font-weight="700"')}
-    ${res(80, 80, 'R<tspan baseline-shift="sub" font-size="10">c</tspan>', '#fde8d0')}${res(210, 200, 'R<tspan baseline-shift="sub" font-size="10">channel</tspan> = (L/W) / σ', '#dbeafe')}${res(460, 80, 'R<tspan baseline-shift="sub" font-size="10">c</tspan>', '#fde8d0')}
-    <path d="M250 ${y + 13}V${y + 48}M370 ${y + 13}V${y + 48}" stroke="#16a34a" stroke-width="1.6"/><circle cx="250" cy="${y + 56}" r="10" fill="#16a34a"/><circle cx="370" cy="${y + 56}" r="10" fill="#ea580c"/>${txt(250, y + 60, 'V1', 'text-anchor="middle" fill="#fff" font-size="10" font-weight="700"')}${txt(370, y + 60, 'V2', 'text-anchor="middle" fill="#fff" font-size="10" font-weight="700"')}
-    ${txt(310, y + 60, 'voltmeter: no current through its contacts', 'text-anchor="middle" font-size="12" fill="#555"')}
-    ${txt(120, y - 24, 'contact', 'text-anchor="middle" font-size="12" fill="#555"')}${txt(310, y - 24, `the ${chName} between the contacts`, 'text-anchor="middle" font-size="12" fill="#555"')}${txt(500, y - 24, 'contact', 'text-anchor="middle" font-size="12" fill="#555"')}`,
-  'What the current meets between source and drain: a contact, the channel, another contact. A voltmeter between V1 and V2 draws no current, so it reads the voltage along the channel alone.');
+    ${res(80, 80, `R${sb('c')}`, '#fde8d0')}${res(210, 200, `R${sb('channel')}= (L/W) / σ`, '#dbeafe')}${res(460, 80, `R${sb('c')}`, '#fde8d0')}
+    <path d="M250 ${y + 14}V${y + 50}M370 ${y + 14}V${y + 50}" stroke="#374151" stroke-width="1.4"/>
+    <circle cx="250" cy="${y + 62}" r="12" fill="#16a34a"/><circle cx="370" cy="${y + 62}" r="12" fill="#ea580c"/>${txt(250, y + 66, 'V1', 'text-anchor="middle" fill="#fff" font-size="11" font-weight="700"')}${txt(370, y + 66, 'V2', 'text-anchor="middle" fill="#fff" font-size="11" font-weight="700"')}
+    <path d="M262 ${y + 62}H358" stroke="#374151" stroke-dasharray="3 3"/>${txt(310, y + 57, 'voltmeter', 'text-anchor="middle" font-size="12" fill="#374151"')}
+    ${txt(310, y + 98, 'the voltmeter draws no current: nothing drops across its own contacts', 'text-anchor="middle" font-size="12" fill="#555"')}
+    ${txt(120, y - 26, 'contact', 'text-anchor="middle" font-size="12" fill="#555"')}${txt(310, y - 26, `the ${chName} between the contacts`, 'text-anchor="middle" font-size="12" fill="#555"')}${txt(500, y - 26, 'contact', 'text-anchor="middle" font-size="12" fill="#555"')}`,
+  'What the current meets between source and drain: a contact, the channel, another contact. A voltmeter between V1 and V2 reads the voltage along the channel alone.');
 }
+
+// a simulation's place in the text (theorysims.js fills it): title, sliders, a line on what it shows
+const simBox = (name, title, controls, note) => `<div class="thsim" data-sim="${name}"><div class="thsim-h"><span>▶</span> Try it: ${title}</div><div class="thsim-view"></div><div class="thsim-ctl">${controls}</div><p class="thsim-note">${note}</p></div>`;
+const range = (name, label, min, max, st, val) => `<label class="thsim-in"><span class="thsim-l">${label}</span><input type="range" data-in="${name}" min="${min}" max="${max}" step="${st}" value="${val}"><span class="thsim-o" data-out="${name}"></span></label>`;
+const readout = (name, label) => `<span class="thsim-r">${label ? label + ' ' : ''}<b data-out="${name}"></b></span>`;
 
 export function theoryHtml(d) {
   const tmd = d.kind === 'tmd', ch = tmd ? 'MoS₂' : 'graphene', C = d.C || 0;
@@ -173,11 +202,14 @@ export function theoryHtml(d) {
   out.push(`<p>Not all the charge the gate induces ends up as free carriers. Some is captured by <b>traps</b> near the channel: water and oxygen on the surface, defects in the dielectric. Trapped charge (a density ${m(R`n_\text{t}`)}) is counted by the capacitor but does not conduct, so it shifts the curve by</p>
     ${eq(R`V_\text{hys} = \frac{e\, n_\text{t}}{C_\text{g}}`)}
     ${eq(tmd ? R`σ = \frac{C_\text{g} (V_\text{g} − V_\text{th} − V_\text{hys})}{e}\, e\, μ` : R`σ = \frac{C_\text{g} |V_\text{g} − V_\text{D} − V_\text{hys}|}{e}\, e\, μ`)}
-    <p>The traps fill and empty slowly, over seconds to minutes, so ${Vh} depends on where the gate has been. Sweeping up and sweeping back give two curves, displaced along the voltage axis: the <b>hysteresis</b>. It is small when the ${ch} is protected${tmd ? ' (between hBN)' : d.enc ? ', as it is here between hBN' : ' (between hBN)'}, and large on bare oxide in air. Sweep slowly, or wait at the start, and it changes.</p>`);
+    <p>The traps fill and empty slowly, over seconds to minutes, so ${Vh} depends on where the gate has been. Sweeping up and sweeping back give two curves, displaced along the voltage axis: the <b>hysteresis</b>. It is small when the ${ch} is protected${tmd ? ' (between hBN)' : d.enc ? ', as it is here between hBN' : ' (between hBN)'}, and large on bare oxide in air. Sweep slowly, or wait at the start, and it changes.</p>
+    ${simBox('traps', 'traps that fill and empty', `${range('vg', 'Gate voltage', -28, 28, 0.5, 0)}<button class="btn small" type="button" data-act="sweep">Sweep back and forth</button><button class="btn small" type="button" data-act="empty">Empty the traps</button>${readout('vh', 'V<sub>hys</sub> from the traps')}${readout('ve', 'effective gate voltage')}`,
+      `Move the gate voltage and watch. The two kinds of trap follow it at their own pace: the adsorbates on the surface within seconds, the traps in the oxide much more slowly. What they hold is subtracted from the gate voltage, so the red point runs along a curve that depends on where the gate has been. Sweep back and forth and the loop opens; stop anywhere and the point creeps on while the traps catch up. (Times shortened; a share of 30 % of the gate charge trapped.)`)}`);
 
   // 7 geometry
   out.push(step(7, 'From conductivity to conductance: the shape'));
   out.push(`<p>The conductivity ${sg} belongs to the material; the instruments measure the <b>conductance</b> ${m('G = I/V')} of a piece of it. For a rectangular channel of width ${m('W')} and length ${m('L')} (between the contacts):</p>
+    ${figDevice(ch)}
     ${eq(R`G = σ \frac{W}{L} \quad \quad R = \frac{1}{G} = R_□ \frac{L}{W}`)}
     <p>${m('L/W')} is the <b>number of squares</b> the current crosses: a channel twice as long has twice the resistance, one twice as wide has half. For a shape that is not a rectangle (voltage arms, rounded contacts) the same holds with an effective number of squares, which the finite-element model computes; "The device" card shows it once S and D are placed.</p>
     ${Number.isFinite(d.nsq) ? `<p class="thnum-box"><b>This device.</b> Between ${d.sName} and ${d.dName} there are ${m('L/W')} = ${d.nsq.toFixed(2)} squares. With the sheet resistance of step 5 the channel would have ${m('R')} = ${fmtR(rsq * d.nsq)}. Turned round, a measured conductance gives the conductivity: ${m(R`σ = G\, L/W`)} (the quantity "Sheet conductance" in the transfer-curve menu).</p>` : '<p class="thnum-box"><b>This device.</b> Place S and D (step 2 on the left) to see its number of squares here.</p>'}`);
@@ -199,6 +231,8 @@ export function theoryHtml(d) {
   out.push(step(9, 'What the mobility means: collisions and the mean free path'));
   out.push(`<p>So far the mobility was just a number. Behind it is a picture due to <b>Drude</b>: a carrier is accelerated by the field ${m(R`\text{E}`)} for a time ${m('τ')}, on average, until a collision sends it off in a random direction and it starts again. Between collisions it gains the drift velocity ${m(R`v_\text{d} = e\,\text{E}\,τ / m`)}, so</p>
     ${eq(R`μ = \frac{e\, τ}{m} \quad \quad σ = n e μ = \frac{n e^2 τ}{m}`)}
+    ${simBox('drude', 'Drude\'s picture', `${range('field', 'Field', -1, 1, 0.05, 0.5)}${range('tau', 'Time between collisions τ', 0.3, 3, 0.1, 1)}`,
+      `Each electron flies in a straight line (bent a little by the field) until a collision, marked by a red ring, sends it off in a new random direction. With no field they go nowhere on average. Switch the field on and the whole cloud drifts: slowly compared with the speed of the electrons themselves, and in proportion to both the field and the time between collisions. The blue arrow is the measured drift, the red one Drude's a·τ.`)}
     <p>Drude imagined all the electrons drifting. Quantum mechanics changes who takes part: the states below the Fermi level are full and cannot respond, so only the carriers <b>at the Fermi level</b> carry the current. They all move with the Fermi velocity ${m('v_F')}, in all directions, and the field merely tilts their distribution a little. This is the <b>Boltzmann</b> transport picture, and for a sheet it gives</p>
     ${eq(R`σ = \frac{e^2}{2}\, D(E_F)\, v_F^2\, τ`)}
     <p>where ${m('D(E_F)')} is the density of states at the Fermi level. The distance a carrier travels between collisions is the <b>mean free path</b></p>
@@ -221,8 +255,13 @@ export function theoryHtml(d) {
     <p>This conductance does not depend on the length at all, and it is no longer a property of the material but of the opening the carriers must pass. In between the two regimes the resistances simply add, to a good approximation:</p>
     ${eq(R`R = \frac{h}{2 e^2 k_F W} \left( \frac{π}{2} + \frac{L}{l} \right)`)}
     <p>The second term is the diffusive resistance (step 7 with ${m(R`σ = (2e^2/h)\, k_F l`)}), the first the ballistic one. They are equal when ${m(R`L ≈ 1.6\, l`)}: that is where the transition lies. A long channel (${m(R`L ≫ l`)}) is diffusive; a short one (${m(R`L ≪ l`)}) has a resistance set by its width alone.</p>
+    ${simBox('crossover', 'from diffusive to ballistic', `${range('mfp', 'Mean free path', -1.3, 1.3, 0.05, -0.6)}${readout('regime', '')}${readout('T', '')}`,
+      `A two-terminal channel with fixed scatterers (grey). Carriers enter from the source in all forward directions; each is followed until it reaches the drain or returns to the source. The slider sets how many scatterers there are, and so the mean free path, from a tenth of the channel length to ten times it. The plot below shows the resistance in units of the ballistic one: the red curve is the formula above, the blue point what the counting gives. Far to the left the resistance grows with every added scatterer; far to the right it stops caring.`)}
     <p>The edges matter too. In a channel narrower than the mean free path the carriers hit the rough edges before anything else, and the mean free path is then roughly the width: the mobility one extracts depends on the size of the device, not only on the material.</p>
-    <p class="thnum-box"><b>This device.</b> ${W > 0 ? `The channel is about ${fmtL(W)} wide. ` : ''}${tmd ? `With a mean free path below a nanometre, MoS₂ is as far from ballistic as a transistor can be: every result here is diffusive, and no correction is needed.` : d.enc ? `Between hBN the mean free path set by impurities and phonons alone would be about a micrometre${W > 0 ? `, more than the width of the channel` : ''}. The simulation therefore adds the edge scattering as one more resistivity, ${m(R`ρ_\text{size} = h / (2 e^2 k_F W)`)} (the mean free path cannot exceed the width), which is why this chip's mobility is well below 100,000 cm²/Vs. The device is partly ballistic.` : `On oxide the mean free path is tens of nanometres${W > 0 ? `, far below the ${fmtL(W)} of the channel` : ''}: the transport is diffusive and the size of the device does not matter. Build the same shape from hBN/graphene/hBN and it does.`} What the simulation does not contain are the effects that only a truly ballistic device shows: carriers focused by a magnetic field, a bend resistance that turns negative, steps of ${m(R`e^2/h`)} in the conductance of a narrow constriction.</p>`);
+    <p class="thnum-box"><b>This device.</b> ${W > 0 ? `The channel is about ${fmtL(W)} wide. ` : ''}${tmd ? `With a mean free path below a nanometre, MoS₂ is as far from ballistic as a transistor can be: every result here is diffusive, and no correction is needed.` : d.enc ? `Between hBN the mean free path set by impurities and phonons alone would be about a micrometre${W > 0 ? `, more than the width of the channel` : ''}. The simulation therefore adds the edge scattering as one more resistivity, ${m(R`ρ_\text{size} = h / (2 e^2 k_F W)`)} (the mean free path cannot exceed the width), which is why this chip's mobility is well below 100,000 cm²/Vs. The device is partly ballistic.` : `On oxide the mean free path is tens of nanometres${W > 0 ? `, far below the ${fmtL(W)} of the channel` : ''}: the transport is diffusive and the size of the device does not matter. Build the same shape from hBN/graphene/hBN and it does.`} What the simulation does not contain are the effects that only a truly ballistic device shows: carriers focused by a magnetic field, a bend resistance that turns negative, steps of ${m(R`e^2/h`)} in the conductance of a narrow constriction.</p>
+    <p>What ballistic carriers do can be followed one trajectory at a time, as the TranSim program does for real device shapes. A toy version:</p>
+    ${simBox('hallbar', 'ballistic carriers in a Hall bar', `${range('B', 'Magnetic field', -1, 1, 0.02, 0)}${readout('rc', '')}`,
+      `No scatterers at all: the carriers fly from the source until they hit a contact, bouncing off the edges like billiard balls. Without a field most go straight to the drain. A magnetic field bends every path into an arc of the cyclotron radius, pushing the carriers towards one edge: one side contact then collects more than the other, which is the Hall effect seen one electron at a time. In a strong field the carriers skip along a single edge. Reverse the field and they take the other side.`)}`);
 
   // beyond
   out.push(`<h3 class="thstep"><span class="thnum">+</span>What the simulation adds to this</h3>`);

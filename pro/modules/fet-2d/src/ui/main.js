@@ -9,6 +9,7 @@ import { $, esc, si, fix, sci, toast, installTips, openModal, closeModal, downlo
 import { createDeviceView, PROBE_COLORS } from './deviceview.js';
 import { createTransferPlot, createBandPlot, RUN_COLORS } from './plots.js';
 import { theoryHtml } from './theory.js';
+import { mountTheorySims } from './theorysims.js';
 import { tex, eqBox, mathify } from './math.js';
 const R = String.raw;   // formulas in math.js's notation
 void tex;
@@ -640,7 +641,7 @@ function openTheory() {
     stack: (d?.stackLayers || []).filter((l) => !l.gate).map((l) => ({ name: l.name, tNm: l.tNm, eps: l.eps })), C: d?.capMedian || 0, widthNm: d?.widthNm || 0,
     nsq: app.nsq, sName: p.S ? d.electrodes[p.S.e]?.name : '', dName: p.D ? d.electrodes[p.D.e]?.name : '',
   });
-  openModal(html, (mEl) => { mEl.classList.add('wide', 'theory'); mEl.scrollTop = 0; });
+  openModal(html, (mEl) => { mEl.classList.add('wide', 'theory'); mEl.scrollTop = 0; app.theorySims = mountTheorySims(mEl, () => $('modalBack').classList.contains('show'), { tmd: isTmd() }); });
 }
 const LOCK = '● ● ●';
 function renderHidden() {

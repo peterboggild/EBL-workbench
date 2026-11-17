@@ -161,6 +161,14 @@ export const SHELL_CSS = `
   .thfig svg { display:block; width:100%; height:auto; }
   .thfig figcaption { font-size:calc(.84*var(--r)); color:#555; line-height:1.45; margin-top:calc(.3*var(--r)); }
   .thnum-box { background:#f5f7ff; border:1px solid #dbe3ff; border-radius:calc(.5*var(--r)); padding:calc(.5*var(--r)) calc(.7*var(--r)); }
+  .thsim { border:1px solid #c7d2fe; background:#f8f9ff; border-radius:calc(.7*var(--r)); padding:calc(.7*var(--r)) calc(.8*var(--r)); margin:calc(.8*var(--r)) 0 calc(1*var(--r)); }
+  .thsim-h { font-weight:700; margin-bottom:calc(.45*var(--r)); } .thsim-h span { color:#4f46e5; }
+  .thsim-ctl { display:flex; flex-wrap:wrap; align-items:center; gap:calc(.5*var(--r)) calc(1.2*var(--r)); margin-top:calc(.5*var(--r)); font-size:calc(.9*var(--r)); }
+  .thsim-in { display:flex; align-items:center; gap:calc(.45*var(--r)); }
+  .thsim-in input { width:calc(11*var(--r)); accent-color:#4f46e5; }
+  .thsim-o { min-width:calc(4.5*var(--r)); font-variant-numeric:tabular-nums; color:#374151; }
+  .thsim-r b { font-variant-numeric:tabular-nums; }
+  .modal.theory .thsim-note { font-size:calc(.88*var(--r)); color:#444; margin:calc(.5*var(--r)) 0 0; line-height:1.5; }
   .theorybtn { width:100%; text-align:left; font-weight:600; margin-bottom:calc(.5*var(--r)); background:#f5f7ff; border-color:#c7d2fe; }
   .theorybtn:hover { background:#e9edff; }
   math { font-family:"Cambria Math","STIX Two Math","Latin Modern Math",math; }
