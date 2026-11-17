@@ -1,6 +1,6 @@
 // Finite-element model of the device: ∇·(σ ∇φ) = 0 on two sheets.
 //
-//   graphene layer   bilinear (Q1) square elements, one per top-view cell that holds graphene,
+//   channel layer    (graphene or MoS₂; "graphene" below) bilinear (Q1) square elements, one per top-view cell that holds it,
 //                    with the local sheet conductance σ(x, z) from transport.js
 //   metal layer      the same elements on the electrode metal, σ_m = Σ t/ρ(t) of its films
 //   coupling         where metal lies on the graphene, an interface conductance A/ρ_c per cell
@@ -76,14 +76,19 @@ export function buildFem(dev, chip, { metal = true } = {}) {
   gElems.forEach((c, e) => { const q = corners(c).map((p) => gNode[p]); for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) gPos[e * 16 + a * 4 + b] = slot(q[a], q[b]); });
   const valConst = new Float64Array(nnz);
   for (const c of mElems) { const q = corners(c).map((p) => mNode[p]), s = dev.metalG[c]; for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) valConst[slot(q[a], q[b])] += s * KREF[a * 4 + b]; }
-  for (const [a, b, g] of couples) { valConst[slot(a, a)] += g; valConst[slot(b, b)] += g; valConst[slot(a, b)] -= g; valConst[slot(b, a)] -= g; }
+  // the contact couplings are kept apart from the metal: a semiconductor's contacts depend on the gate
+  // (setSheet's second argument scales them), graphene's do not
+  const cIdx = new Int32Array(couples.length * 4), cVal = new Float64Array(couples.length * 4);
+  couples.forEach(([a, b, g], i) => { cIdx.set([slot(a, a), slot(b, b), slot(a, b), slot(b, a)], i * 4); cVal.set([g, g, -g, -g], i * 4); });
   rows.length = 0;
 
   const val = new Float64Array(nnz);
   const sys = { dev, n, nG, NX, NP, gNode, mNode, rowPtr, col, val, diagPos, gElems, gPos, valConst, corners, group, nGroups, x: new Float64Array(n), lastIters: 0 };
 
-  sys.setSheet = (sig) => {
+  // sig: sheet conductance per cell; contactScale: the contact conductances × this (1 = as built)
+  sys.setSheet = (sig, contactScale = 1) => {
     val.set(valConst);
+    for (let k = 0; k < cIdx.length; k++) val[cIdx[k]] += contactScale * cVal[k];
     for (let e = 0; e < gElems.length; e++) { const s = sig[gElems[e]], o = e * 16; for (let k = 0; k < 16; k++) val[gPos[o + k]] += s * KREF[k]; }
   };
   // Dirichlet nodes of a probe: metal nodes (or graphene nodes when there is no metal layer) within r of the point

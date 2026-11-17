@@ -1,5 +1,5 @@
 // Gate G13 — modules (DESIGN §12): the Modules tab with its dropdown and the two built-in modules
-// (JEOL 9500, Graphene FET device), switching one off and on, a page built without modules, a module file
+// (JEOL 9500, 2D FET), switching one off and on, a page built without modules, a module file
 // loaded by hand, a file replacing the built-in copy (and Remove bringing it back), a saved session from
 // the days of one tab per module, an old plugin file, a project's module data surviving a page without
 // the module, and the Pro backend's modules folder (also replacing a built-in module).
@@ -40,18 +40,18 @@ try {
   section('The standard page: the Modules tab and its two built-in modules');
   await page.goto(pageUrl('?fresh=1')); await page.sleep(1500);
   const L = await list();
-  check('two built-in modules, both active', L.length === 2 && L.every((m) => m.origin === 'built in' && m.active) && L.map((m) => m.id).join() === 'jeol9500,graphene-fet', JSON.stringify(L.map((m) => [m.id, m.origin, m.active])));
+  check('two built-in modules, both active', L.length === 2 && L.every((m) => m.origin === 'built in' && m.active) && L.map((m) => m.id).join() === 'jeol9500,fet-2d', JSON.stringify(L.map((m) => [m.id, m.origin, m.active])));
   check('the tabs: File I/O first, Modules last', (await tabs()) === 'file,layout,psf,resists,exposure,fab,analysis,modules', await tabs());
   check('no module has a tab of its own', !/jeol|transport/.test(await tabs()));
   await page.clickEl('#tabs button[data-tab="modules"]'); await page.sleep(500);
   check('the Modules tab is amber when open', (await ev(`getComputedStyle(document.querySelector('#tabs button[data-tab="modules"]')).backgroundColor`)) === 'rgb(245, 158, 11)');
-  check('the dropdown groups them: Machines → JEOL 9500, Devices → Graphene FET device', (await ev(`[...document.querySelectorAll('#moduleSel optgroup')].map((g) => g.label + ':' + [...g.children].map((o) => o.textContent).join('/')).join(';')`)) === 'Machines:JEOL 9500;Devices:Graphene FET device');
+  check('the dropdown groups them: Machines → JEOL 9500, Devices → 2D FET', (await ev(`[...document.querySelectorAll('#moduleSel optgroup')].map((g) => g.label + ':' + [...g.children].map((o) => o.textContent).join('/')).join(';')`)) === 'Machines:JEOL 9500;Devices:2D FET');
   await pick('jeol9500'); await page.sleep(400);
   check('JEOL 9500 picked: its pane alone is shown, and it plans the demo\'s write', (await shown()) === 'jeol9500' && /\d+:\d\d:\d\d/.test(await ev(`document.querySelector('.jl-total')?.textContent || ''`)));
   check('the bar says what the module does', /JEOL JBX-9500FS/.test(await ev(`document.getElementById('moduleInfo').textContent`)));
-  await pick('graphene-fet'); await page.sleep(1200);
-  check('Graphene FET device picked: its pane alone, the app started inside', (await shown()) === 'graphene-fet' && await ev(`!!window.__gfet`));
-  check('… and the host knows which one is shown', (await ev(`__workbench.modules.selected()`)) === 'graphene-fet');
+  await pick('fet-2d'); await page.sleep(1200);
+  check('2D FET picked: its pane alone, the app started inside', (await shown()) === 'fet-2d' && await ev(`!!window.__gfet`));
+  check('… and the host knows which one is shown', (await ev(`__workbench.modules.selected()`)) === 'fet-2d');
   check('the T beside Modules lists the modules\' tutorials, titled with the module', await ev(`!!document.querySelector('.tut-t[data-module="modules"]')`));
   await page.clickEl('.tut-t[data-module="modules"]'); await page.sleep(200);
   check('… e.g. "JEOL 9500 · Plan a write"', /JEOL 9500 · Plan a write/.test(await ev(`document.getElementById('tutMenu')?.textContent || ''`)));
@@ -66,15 +66,15 @@ try {
   section('Switching one off and on (Settings → Modules)');
   await page.clickEl('#btnSettings'); await page.sleep(200);
   await page.clickEl('.set-tabs button[data-t="modules"]'); await page.sleep(100);
-  check('the Modules pane lists both', /JEOL JBX-9500FS/.test(await ev(`document.getElementById('setModules').textContent`)) && /Graphene FET/.test(await ev(`document.getElementById('setModules').textContent`)));
+  check('the Modules pane lists both', /JEOL JBX-9500FS/.test(await ev(`document.getElementById('setModules').textContent`)) && /2D FET/.test(await ev(`document.getElementById('setModules').textContent`)));
   await page.clickEl('#setModules input[data-mod="jeol9500"]'); await page.sleep(200);
-  check('off: JEOL leaves the dropdown, Graphene FET device is shown', (await options()) === 'graphene-fet' && (await shown()) === 'graphene-fet', await options());
+  check('off: JEOL leaves the dropdown, 2D FET is shown', (await options()) === 'fet-2d' && (await shown()) === 'fet-2d', await options());
   check('off: no module tutorials left, so no T beside Modules', !(await ev(`!!document.querySelector('.tut-t[data-module="modules"]')`)));
   check('off: the Analysis tab no longer offers its dose target', !(await ev(`document.getElementById('anDoseTargets').textContent`)).includes('JEOL'));
   await page.clickEl('#setModules input[data-mod="jeol9500"]'); await page.sleep(200);
-  check('on again: back in the dropdown, with its T', (await options()) === 'jeol9500,graphene-fet' && await ev(`!!document.querySelector('.tut-t[data-module="modules"]')`), await options());
+  check('on again: back in the dropdown, with its T', (await options()) === 'jeol9500,fet-2d' && await ev(`!!document.querySelector('.tut-t[data-module="modules"]')`), await options());
   await ev(`document.querySelector('#modalBack .actions .btn').click()`);
-  check('… while it was off, Graphene FET device stayed the one shown', (await ev(`__workbench.modules.selected()`)) === 'graphene-fet');
+  check('… while it was off, 2D FET stayed the one shown', (await ev(`__workbench.modules.selected()`)) === 'fet-2d');
   await pick('jeol9500');
   const saved = await ev(`__workbench.saveText()`);
   check('the project file remembers the module shown', JSON.parse(saved).session?.module === 'jeol9500', JSON.parse(saved).session?.module);
@@ -84,7 +84,7 @@ try {
   const rep = JSON.parse(await ev(`JSON.stringify(__workbench.modules.loadCode(${JSON.stringify(code)}, 'jeol9500.ebw-module.js', { keep: false }))`));
   const L2 = await list();
   check('the file loads and replaces the built-in JEOL 9500', rep.ok && rep.replaced && L2.filter((m) => m.id === 'jeol9500').length === 1 && L2[0].origin === 'file jeol9500.ebw-module.js' && L2[0].replaces && L2[0].active, JSON.stringify(rep) + ' ' + JSON.stringify(L2[0]));
-  check('… still one JEOL in the dropdown, and it works', (await options()) === 'jeol9500,graphene-fet' && (await pick('jeol9500')) === 'jeol9500' && await ev(`!!document.querySelector('#module-jeol9500 .jl-total')`));
+  check('… still one JEOL in the dropdown, and it works', (await options()) === 'jeol9500,fet-2d' && (await pick('jeol9500')) === 'jeol9500' && await ev(`!!document.querySelector('#module-jeol9500 .jl-total')`));
   await ev(`__workbench.modules.forget('jeol9500')`); await page.sleep(200);
   const L3 = await list();
   check('Remove: the built-in copy is back', L3[0].id === 'jeol9500' && L3[0].origin === 'built in' && L3[0].active && !L3[0].replaces, JSON.stringify(L3[0]));

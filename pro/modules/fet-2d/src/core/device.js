@@ -1,6 +1,11 @@
-// Reads a device out of a replayed Fab Studio voxel grid: where the graphene is, which metal
-// electrodes there are and where they touch the graphene, what lies between the graphene and the
+// Reads a device out of a replayed Fab Studio voxel grid: which 2D material is the channel and where it
+// is, which metal electrodes there are and where they touch it, what lies between the channel and the
 // back gate (→ gate capacitance per area), and what could stop the device from working.
+//
+// The channel is one 2D material: graphene (bare, or between hBN) or MoS₂ (a TMD semiconductor). A sample
+// holding both — graphene with MoS₂ on top, say — is a heterostructure with its own physics (charge
+// transfer, band alignment, parallel conduction); it is recognised (kind 'hybrid') and refused.
+// Arrays named gr… describe the channel, whichever material it is (the name is from the graphene days).
 //
 // Grid conventions (EBL Workbench engine.js): s.grid[z][y·W + x], x lateral, y down the column
 // (0 = top of the air head-room), z the slice. Voxels nmLat × nmVert × nmLat nm.
@@ -16,7 +21,6 @@ export const DIEL = {
   [M.SIO2]: { eps: 3.9, ebd: 1.0e9, name: 'SiO₂' },
   [M.SI3N4]: { eps: 7.5, ebd: 0.8e9, name: 'Si₃N₄' },
   [M.HBN]: { eps: 3.5, ebd: 0.8e9, name: 'hBN' },
-  [M.MOS2]: { eps: 7.0, ebd: 0.3e9, name: 'MoS₂' },
   [M.HFO2]: { eps: 18, ebd: 0.5e9, name: 'HfO₂' },
   [M.TIO2]: { eps: 40, ebd: 0.15e9, name: 'TiO₂' },
 };
@@ -32,9 +36,23 @@ export function filmResistivity(mat, tNm) {
   return rho * (1 + (3 * lam) / (8 * Math.max(0.5e-9, tNm * 1e-9)));
 }
 
-export function extractDevice(engine, flow = []) {
+export const CHANNEL_NAME = { graphene: 'graphene', tmd: 'MoS₂', hybrid: 'graphene + MoS₂' };
+// thickness of one layer (nm); a transferred flake up to 1 nm thick counts as a monolayer (an AFM step of
+// a monolayer on oxide reads 0.7–1 nm)
+const LAYER_NM = { GRAPHENE: 0.335, MOS2: 0.65 };
+
+export function extractDevice(engine, flow = [], recipe = null) {
   const s = engine.state, W = s.W, H = s.H, D = s.D, nmV = s.nmVert, h = s.nmLat;
   const N = W * D;
+  // which 2D conductors are on the sample
+  let nGr = 0, nMo = 0, nBoth = 0;
+  for (let z = 0; z < D; z++) { const g = s.grid[z]; for (let x = 0; x < W; x++) { let a = 0, b = 0; for (let y = 0; y < H; y++) { const m = g[y * W + x]; if (m === M.GRAPHENE) a = 1; else if (m === M.MOS2) b = 1; } nGr += a; nMo += b; nBoth += a & b; } }
+  const kind = nGr && nMo ? 'hybrid' : nMo ? 'tmd' : 'graphene';
+  const CH = kind === 'tmd' ? M.MOS2 : M.GRAPHENE;
+  // the channel's thickness as transferred (the voxel grid cannot hold a 0.65 nm layer: the recipe says it)
+  const tStep = [...(recipe?.steps || [])].reverse().find((st) => st.type === 'transfer_2d' && String(st.params?.material) === (kind === 'tmd' ? 'MOS2' : 'GRAPHENE'));
+  const chThickNm = tStep ? +tStep.params.layerThick || 1 : null;
+  const chLayers = chThickNm == null || chThickNm <= 1 ? 1 : Math.max(2, Math.round(chThickNm / LAYER_NM[kind === 'tmd' ? 'MOS2' : 'GRAPHENE']));
   const gr = new Uint8Array(N);          // graphene in the column
   const grY0 = new Int16Array(N).fill(-1), grY1 = new Int16Array(N).fill(-1);
   const metal = new Uint8Array(N);       // electrode metal (the first metal run from the top)
@@ -75,8 +93,8 @@ export function extractDevice(engine, flow = []) {
       }
       // graphene
       for (let k = y; k < H; k++) {
-        if (g[k * W + x] === M.GRAPHENE) {
-          let e = k; while (e < H && g[e * W + x] === M.GRAPHENE) e++;
+        if (g[k * W + x] === CH) {
+          let e = k; while (e < H && g[e * W + x] === CH) e++;
           gr[c] = 1; grY0[c] = k; grY1[c] = e;
           const over = k > 0 ? g[(k - 1) * W + x] : M.AIR;
           if (isMetal(over)) topContact[c] = over;
@@ -170,6 +188,13 @@ export function extractDevice(engine, flow = []) {
   let floating = 0;
   for (let z = 0; z < D; z++) floating += floatingVoxels(s.grid[z], W, H);
 
+  // the channel's width: twice the largest distance from a channel cell to the channel's edge (nm)
+  const dEdge = new Float32Array(N).fill(Infinity);
+  for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) { const c = z * W + x; if (gr[c] && (x === 0 || z === 0 || x === W - 1 || z === D - 1 || !gr[c - 1] || !gr[c + 1] || !gr[c - W] || !gr[c + W])) dEdge[c] = 0.5; }
+  chamfer(dEdge, gr, W, D);
+  let dMax = 0; for (let c = 0; c < N; c++) if (gr[c] && !topContact[c] && Number.isFinite(dEdge[c]) && dEdge[c] > dMax) dMax = dEdge[c];
+  const widthNm = 2 * dMax * h;
+
   const grCells = gr.reduce((a, v) => a + v, 0);
   const caps = []; for (let c = 0; c < N; c++) if (gr[c] && capF[c] > 0) caps.push(capF[c]);
   caps.sort((a, b) => a - b);
@@ -181,6 +206,7 @@ export function extractDevice(engine, flow = []) {
 
   const dev = {
     W, D, h, nmVert: nmV, N,
+    kind, chMat: CH, chName: CHANNEL_NAME[kind], chThickNm, chLayers, widthNm, hybridUm2: nBoth * cellA,
     gr, grY0, grY1, grComp, grPieces: grComps.map((cells, i) => ({ id: i, n: cells.length, areaUm2: cells.length * cellA })),
     metal, metalG, metalTop, metalBot, metalOnGate, elec, electrodes, topContact, edgeContact, topHBN, botHBN, resistLeft,
     capF, toxNm, gateMat, surfMat, surfY, distNm: dist, floating, vbd, below, above,
@@ -287,41 +313,47 @@ export function deviceChecks(dev) {
     ? { level: 'warn', title: 'Recipe replay', text: `${failed.length} step(s) could not run: ${failed.map((f) => `${f.type} (${f.error})`).join('; ')}. The device below is what the other steps made.` }
     : { level: 'ok', title: 'Recipe replay', text: `All ${(dev.flow || []).length} steps ran in the EBL Workbench fab engine.` });
 
-  if (!dev.grAreaUm2) {
-    out.push({ level: 'fail', title: 'Graphene', text: 'There is no graphene on the sample. Add a "Transfer 2D material" step with graphene, and check that no O₂ plasma step etched it away.' });
+  const ch = dev.chName, tmd = dev.kind === 'tmd', Ch = tmd ? 'MoS₂' : 'Graphene';
+  if (dev.kind === 'hybrid') {
+    out.push({ level: 'fail', title: 'Graphene and MoS₂ together', text: `This sample holds both graphene and MoS₂${dev.hybridUm2 > 0 ? ` (stacked on ${um2(dev.hybridUm2)})` : ''}: a heterostructure. The calculations are not yet capable of handling more complex systems than a single channel material: graphene, hBN/graphene/hBN, or MoS₂ (bare or between hBN). Two conductors in contact exchange charge and conduct in parallel, which this model does not describe.` });
+  } else if (!dev.grAreaUm2) {
+    out.push({ level: 'fail', title: '2D material', text: 'There is no graphene or MoS₂ on the sample. Add a "Transfer 2D material" step, and check that no etch step (O₂ plasma for graphene, SF₆ for MoS₂ and hBN) removed it.' });
   } else {
     const p = dev.grPieces.length;
-    out.push({ level: 'ok', title: 'Graphene', text: `${um2(dev.grAreaUm2)} of graphene${p > 1 ? ` in ${p} separate pieces` : ''}.` + (dev.fracTopHBN > 0.5 ? ' Covered by hBN.' : '') + (dev.fracBotHBN > 0.5 ? ' On hBN.' : '') });
+    const what = tmd ? `MoS₂, ${dev.chLayers === 1 ? 'a monolayer' : `${dev.chLayers} layers (${dev.chThickNm} nm)`}: an n-type semiconductor` : dev.fracTopHBN > 0.5 && dev.fracBotHBN > 0.5 ? 'graphene between hBN (hBN/graphene/hBN)' : 'graphene';
+    out.push({ level: 'ok', title: Ch, text: `${um2(dev.grAreaUm2)} of ${what}${p > 1 ? `, in ${p} separate pieces` : ''}.` + (tmd || (dev.fracTopHBN > 0.5 && dev.fracBotHBN > 0.5) ? (tmd && dev.fracTopHBN > 0.5 ? ' Covered by hBN.' : '') + (tmd && dev.fracBotHBN > 0.5 ? ' On hBN.' : '') : (dev.fracTopHBN > 0.5 ? ' Covered by hBN.' : '') + (dev.fracBotHBN > 0.5 ? ' On hBN.' : '')) });
+    if (!tmd && dev.chLayers > 1) out.push({ level: 'warn', title: 'Few-layer graphene', text: `The graphene was transferred ${dev.chThickNm} nm thick (about ${dev.chLayers} layers). The model is for single-layer graphene: bilayer and thicker graphene have other bands (massive carriers, screening between the layers), so read the numbers as those of a monolayer.` });
+    if (tmd && dev.chLayers > 15) out.push({ level: 'warn', title: 'Thick MoS₂', text: `${dev.chLayers} layers: the gate only reaches the bottom few layers and the current has to cross the layers from the top contacts. The model treats the flake as one few-layer sheet.` });
   }
 
   if (dev.floating > 0) out.push({ level: 'warn', title: 'Floating material', text: `${dev.floating} voxels are not connected to the substrate. Lift-off should have removed them; they are ignored.` });
   const resistCells = dev.resistLeft.reduce((a, v) => a + v, 0);
-  if (resistCells) out.push({ level: 'warn', title: 'Resist left on the sample', text: `Resist still covers ${um2(resistCells * (dev.h * 1e-3) ** 2)}. Strip it before measuring; resist on the channel dopes the graphene and lowers its mobility.` });
+  if (resistCells) out.push({ level: 'warn', title: 'Resist left on the sample', text: `Resist still covers ${um2(resistCells * (dev.h * 1e-3) ** 2)}. Strip it before measuring; resist on the channel dopes the ${ch} and lowers its mobility.` });
 
   const E = dev.electrodes;
   if (!E.length) out.push({ level: 'fail', title: 'Electrodes', text: 'No metal on the sample: deposit contacts (e.g. Cr/Au) through a resist mask and lift off.' });
   else {
     const touching = E.filter((e) => e.touches);
-    const desc = E.map((e) => `${e.name}: ${um2(e.areaUm2)}${e.touches ? `, ${e.contactUm2 > 0 ? um2(e.contactUm2) + ' on graphene' : ''}${e.edgeUm > 0 ? `${e.contactUm2 > 0 ? ', ' : ''}${e.edgeUm.toFixed(2)} µm edge contact` : ''}` : ', not on graphene'}`).join('; ');
-    out.push({ level: touching.length >= 2 ? 'ok' : 'fail', title: `${E.length} electrode${E.length > 1 ? 's' : ''}`, text: desc + '.' + (touching.length < 2 ? ' At least two electrodes must touch the same piece of graphene to pass a current through it.' : '') });
+    const desc = E.map((e) => `${e.name}: ${um2(e.areaUm2)}${e.touches ? `, ${e.contactUm2 > 0 ? um2(e.contactUm2) + ' on ' + ch : ''}${e.edgeUm > 0 ? `${e.contactUm2 > 0 ? ', ' : ''}${e.edgeUm.toFixed(2)} µm edge contact` : ''}` : ', not on the ' + ch}`).join('; ');
+    out.push({ level: touching.length >= 2 ? 'ok' : 'fail', title: `${E.length} electrode${E.length > 1 ? 's' : ''}`, text: desc + '.' + (touching.length < 2 ? ` At least two electrodes must touch the same piece of ${ch} to pass a current through it.` : '') });
     const shorted = E.filter((e) => e.onGate > 0);
     if (shorted.length) out.push({ level: 'fail', title: 'Electrode on the gate', text: `${shorted.map((e) => e.name).join(', ')} sit${shorted.length > 1 ? '' : 's'} directly on the gate conductor: the gate would short to the contacts. Put a dielectric under the metal.` });
     // two contacting electrodes on one piece
     const byPiece = {}; for (const e of touching) for (const p of e.grPieces) (byPiece[p] = byPiece[p] || []).push(e.name);
     const ok = Object.values(byPiece).filter((l) => l.length >= 2);
     if (touching.length >= 2) out.push(ok.length
-      ? { level: 'ok', title: 'Current path', text: ok.map((l) => `${l.join(', ')} share a graphene channel`).join('; ') + '.' }
-      : { level: 'fail', title: 'Current path', text: 'The contacted electrodes sit on different, unconnected pieces of graphene: no current can flow between them.' });
+      ? { level: 'ok', title: 'Current path', text: ok.map((l) => `${l.join(', ')} share a ${ch} channel`).join('; ') + '.' }
+      : { level: 'fail', title: 'Current path', text: `The contacted electrodes sit on different, unconnected pieces of ${ch}: no current can flow between them.` });
     const encapsulatedNoContact = dev.fracTopHBN > 0.5 && E.every((e) => e.contactUm2 === 0 && e.edgeUm === 0);
-    if (encapsulatedNoContact) out.push({ level: 'fail', title: 'Contacts on hBN', text: 'The metal lands on the hBN, not on the graphene. Encapsulated graphene needs edge contacts: etch through the stack where the metal goes, then deposit.' });
+    if (encapsulatedNoContact) out.push({ level: 'fail', title: 'Contacts on hBN', text: `The metal lands on the hBN, not on the ${ch}. An encapsulated channel needs edge contacts: etch through the stack where the metal goes (SF₆ for hBN${tmd ? ' and MoS₂' : ', O₂ plasma for graphene'}), then deposit.` });
   }
 
   if (dev.grAreaUm2) {
-    if (!dev.capMedian) out.push({ level: 'fail', title: 'Back gate', text: 'No conductor below the graphene with a dielectric in between: there is no gate.' });
+    if (!dev.capMedian) out.push({ level: 'fail', title: 'Back gate', text: `No conductor below the ${ch} with a dielectric in between: there is no gate.` });
     else {
       const nPerV = dev.capMedian / 1.602176634e-19 * 1e-4;   // cm⁻² per volt
       const uniform = dev.toxMax - dev.toxMin <= 2 * dev.nmVert;
-      out.push({ level: uniform ? 'ok' : 'warn', title: 'Back gate', text: `${dev.mainStack}. C = ${(dev.capMedian * 1e5).toFixed(2)} nF/cm² → ${(nPerV / 1e11).toFixed(2)}·10¹¹ carriers/cm² per volt.` + (uniform ? '' : ` The dielectric under the graphene varies (${dev.toxMin.toFixed(0)}–${dev.toxMax.toFixed(0)} nm); each place is gated with its own capacitance.`) });
+      out.push({ level: uniform ? 'ok' : 'warn', title: 'Back gate', text: `${dev.mainStack}. C = ${(dev.capMedian * 1e5).toFixed(2)} nF/cm² → ${(nPerV / 1e11).toFixed(2)}·10¹¹ carriers/cm² per volt.` + (uniform ? '' : ` The dielectric under the ${ch} varies (${dev.toxMin.toFixed(0)}–${dev.toxMax.toFixed(0)} nm); each place is gated with its own capacitance.`) });
       // series stack: the same D = C·V crosses every layer, so the high-k layers carry a small field and the
       // low-k (or weak) layer breaks first
       const L = dev.stackLayers.filter((l) => !l.gate);

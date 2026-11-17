@@ -1,4 +1,4 @@
 {
   "_comment": "Modules built into the page by build.js (source/modules/<id>/module.js), shown in the Modules tab. Remove one here, or build with --modules=a,b or --modules=none, for a page without it; `node build.js --module <id>` makes a stand-alone module file (DESIGN.md §12), e.g. for Pro's modules folder.",
-  "builtin": ["jeol9500", "graphene-fet"]
+  "builtin": ["jeol9500", "fet-2d"]
 }

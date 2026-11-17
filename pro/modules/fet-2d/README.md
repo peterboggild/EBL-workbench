@@ -1,9 +1,35 @@
-# Graphene FET — transport lab (source)
+# 2D FET — transport lab (source)
+
+(Until 2026-11-17 this was "Graphene FET", module id `graphene-fet`. Peter: also MoS₂, an hBN/graphene/hBN
+stack, the name 2D FET; anything else — graphene with MoS₂ on top, say — is refused with the sentence that
+the calculations are not yet capable of handling more complex systems.)
+
+## Channel materials (dev.kind, fab.sub, chip.kind)
+
+The device reader (src/core/device.js) decides from the voxel grid; everything after follows it, texts included.
+
+| | graphene on a dielectric | hBN/graphene/hBN (`sub: 'encapsulated'`) | MoS₂ (`kind: 'tmd'`) |
+|---|---|---|---|
+| carriers | Dirac cone, electrons and holes, quantum capacitance | the same | parabolic band, electrons only, Fermi–Dirac at 300 K: n = g·kT·ln(1+e^{ψ/kT}); holes only pin E_F at the valence band |
+| doping | p-type adsorbates, +10¹² cm⁻² | ≈ 0 | n-type donors, 0.5–5·10¹² cm⁻² (threshold at negative V_g) |
+| off state | σ_min ≈ 4e²/h (puddles n₀) | thermal carriers n_th ≈ 8·10¹⁰ cm⁻² exceed the puddles: σ(Dirac) ≈ 4·σ_min | switches off; SS = ln10·kT/e·(1 + e·D_it/C) |
+| mobility | Matthiessen: impurities, corrugation, SPP + ρ_LA, ρ_sr | impurities + LA, and the **size limit** ρ_size = h/(2e²k_F·W) (mean free path ~ channel width) | Matthiessen: impurities (screened by high-κ), own phonons ≈ 200, SPP (HfO₂ 150, TiO₂ 100, SiO₂ 400), S vacancies; 10–100 cm²/Vs |
+| contacts | ρ_c (Ω·µm²), metal doping under and beside (λ 60 nm); O₂ descum halves ρ_c | edge contacts ρ_edge (Ω·µm), doping only ≈ 20 nm | Schottky: ρ_c = ρ_c,ref·n_ref/n (n_ref 5·10¹² cm⁻²), Au 500, Cr 5000, Al 50000 Ω·µm²; O₂ plasma on the contact areas *harms* (MoO₃), ρ_c × 3 for a monolayer |
+| thickness | single layer (thicker: a warning) | single layer | ≤ 1 nm = monolayer (gap 1.8 eV, 2 valleys); else t/0.65 nm layers (gap 1.3–1.5 eV, 6 valleys, μ_imp × 2.5) |
+| measured with | current source, linear scale | the same, four-probe matters (edge contacts dominate two-probe) | voltage source (0.1 V), log scale, quantity "Current I" |
+| analysis helper | V_D, hysteresis, μ_FE, σ_min | the same | V_th (tangent), hysteresis, μ_FE, subthreshold swing, on/off |
+
+`kind: 'hybrid'` (graphene and MoS₂ both on the sample): `dev.ok = false`, nothing is measured.
+The FEM's contact couplings can be scaled per solve (`fem.setSheet(sig, contactScale)`), which is how the MoS₂
+contacts follow the gate. Hole conduction in MoS₂, non-linear Schottky I–V and truly ballistic graphene are not
+modelled; the Help says so. Examples: two-terminal, hall-bar (graphene), hbn-graphene-hbn (edge contacts; note
+the final O₂ flash that leaves a fresh graphene edge), mos2-transistor — `node test/make-examples.mjs` writes
+the last two. Tests: test/run.mjs (56), test/browser.mjs (38), `node test/probe-tmd.mjs <recipe>` for numbers.
 
 One source, two homes (2026-11-16; a module of the Workbench since 2026-11-17):
-- `00 VSCODE\Graphene FET\Graphene FET.html` — the app on its own page (src/standalone.js), runs offline.
-- the EBL Workbench module `graphene-fet` (module.js), **Graphene FET device** in the Modules tab, built into
-  the Workbench page (source/modules.json) and also made as a file, `graphene-fet.ebw-module.js` (a newer
+- `00 VSCODE\2D FET\2D FET.html` — the app on its own page (src/standalone.js), runs offline.
+- the EBL Workbench module `fet-2d` (module.js), **2D FET** in the Modules tab, built into
+  the Workbench page (source/modules.json) and also made as a file, `fet-2d.ebw-module.js` (a newer
   copy loaded by hand or put in Pro's modules folder replaces the built-in one). Its device comes straight
   from Fab Studio's voxel grid (`host.fabSnapshot()`, so layout-dose exposures are exact); a changed Fab
   flow is announced, never rebuilt unasked.
@@ -20,21 +46,21 @@ sweep the back gate and measure, with a finite-element model of the current unde
 
 ## Build and test
 
-    node build.js              → Graphene FET.html + graphene-fet.ebw-module.js (in 00 VSCODE\Graphene FET, and
+    node build.js              → 2D FET.html + fet-2d.ebw-module.js (in 00 VSCODE\2D FET, and
                                  the module file also in EBL Workbench\dist\modules); esbuild as for the Workbench.
                                  The Workbench's own build bundles the module into its page.
-    Workbench gate G14 (source/test/g14-graphene-fet.js) runs test/run.mjs and the module inside the page.
-    node test/run.mjs          → physics, FEM and device-reader gates (27 checks)
-    node test/browser.mjs      → the built page in headless Chrome with real mouse input (26 checks)
+    Workbench gate G14 (source/test/g14-fet-2d.js) runs test/run.mjs and the module inside the page.
+    node test/run.mjs          → physics, FEM and device-reader gates (56 checks)
+    node test/browser.mjs      → the built page in headless Chrome with real mouse input (38 checks)
     node test/probe-run.mjs <recipe.json> [chip]   → numbers for one sweep (timing, Dirac points, R₄/R₂)
 
-URL options (for screenshots and for teaching links): `example=two|hall`, `auto=1` (suggested
+URL options (for screenshots and for teaching links): `example=two|hall|bn|mos2`, `auto=1` (suggested
 wiring), `run=1`, `view=top|3d|phi|j|n`, `chip=CODE`, and the teaching switches `reveal`, `helper`,
 `band`, `maps`, `breakdown`, `csvmodel` (1/0) with `lock=1` to stop students changing them.
 
 ## Layout of the code
 
-    module.js              the Workbench module definition (label Graphene FET device, kind device)
+    module.js              the Workbench module definition (label 2D FET, kind device)
     src/standalone.js      the stand-alone page
     src/ui/shell.js        the page's style and markup, fitStage()
     src/core/ebw.js        the door to EBL Workbench (fab engine, materials, 3D view): ../../../../src/…

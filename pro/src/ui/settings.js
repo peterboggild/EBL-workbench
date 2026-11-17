@@ -109,7 +109,7 @@ function renderModules(el) {
   if (!moduleHost) { el.innerHTML = '<p class="hint">No module support in this build.</p>'; return; }
   const list = moduleHost.list();
   const KIND = { machine: 'machine', device: 'device', process: 'process', analysis: 'analysis' };
-  el.innerHTML = `<p class="hint" style="margin-top:0;">Modules are the parts of the Workbench for one machine or one kind of device — e.g. the JEOL JBX-9500FS and the Graphene FET device. They are in the <b>Modules</b> tab, picked from its list. Built-in modules come with this page; others are single <code>.ebw-module.js</code> files, and a file with the name of a built-in module replaces it (a newer version). A module's settings are saved in the project file, and kept even when the module is switched off or missing.</p>
+  el.innerHTML = `<p class="hint" style="margin-top:0;">Modules are the parts of the Workbench for one machine or one kind of device — e.g. the JEOL JBX-9500FS and the 2D FET. They are in the <b>Modules</b> tab, picked from its list. Built-in modules come with this page; others are single <code>.ebw-module.js</code> files, and a file with the name of a built-in module replaces it (a newer version). A module's settings are saved in the project file, and kept even when the module is switched off or missing.</p>
     <table class="keytab set-mod">${list.length ? list.map((p) => `<tr>
       <td><label class="check" style="margin:0;"><input type="checkbox" data-mod="${esc(p.id)}" ${p.enabled ? 'checked' : ''} ${p.error && !p.enabled ? '' : p.error ? 'disabled' : ''}> <b>${esc(p.name)}</b></label>
         <div class="hint">${esc(p.description)}${p.error ? `<br><span style="color:#b91c1c">✗ ${esc(p.error)}</span>` : ''}</div></td>

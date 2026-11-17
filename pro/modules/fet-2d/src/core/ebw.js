@@ -1,4 +1,4 @@
-// The one door to EBL Workbench: Graphene FET rebuilds a device with the Workbench's own Fab Studio
+// The one door to EBL Workbench: 2D FET rebuilds a device with the Workbench's own Fab Studio
 // engine, so a recipe exported there replays here voxel for voxel. Imported from the Workbench
 // source tree at build time (esbuild bundles it); nothing is copied.
 

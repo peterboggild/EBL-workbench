@@ -1,7 +1,8 @@
-// Graphene FET — the app. Four steps on the left (device, wiring, sweep, measure), the device and
+// 2D FET — the app (graphene, hBN/graphene/hBN, or MoS₂: the texts and the physics follow the channel
+// material of the device, app.dev.kind). Four steps on the left (device, wiring, sweep, measure), the device and
 // its fields with the transfer curve and the bands in the middle, the physics on the right.
 // One code for two homes: startApp({mode: 'standalone'}) on its own page (standalone.js), and
-// startApp({mode: 'module', host}) inside EBL Workbench's Modules tab, as module graphene-fet (module.js),
+// startApp({mode: 'module', host}) inside EBL Workbench's Modules tab, as module fet-2d (module.js),
 // where the device can come straight from Fab Studio's current flow.
 
 import { $, esc, si, fix, sci, toast, installTips, openModal, closeModal, download } from './util.js';
@@ -12,16 +13,20 @@ import { extractDevice } from '../core/device.js';
 import { analyseFab, sampleChip, G0_4, E as QE, N_REF } from '../core/fabmodel.js';
 import { createChipSession, sweepSchedule, scheduleSummary, PROBES } from '../core/measure.js';
 import { squaresBetween } from '../core/fem.js';
-import { densityFromQ, fermiEnergyEV, diracVoltage, trapDensity } from '../core/transport.js';
+import { fermiEnergyEV, diracVoltage, trapDensity, channelState, KT_EV } from '../core/transport.js';
 import { newInstanceCode } from '../core/rng.js';
 import EX_TWO from '../../examples/two-terminal.json';
 import EX_HALL from '../../examples/hall-bar.json';
+import EX_BN from '../../examples/hbn-graphene-hbn.json';
+import EX_MOS2 from '../../examples/mos2-transistor.json';
 
 export function startApp(env = { mode: 'standalone' }) {
 const MODULE = env.mode === 'module' || env.mode === 'plugin';
 const EXAMPLES = {
-  two: { name: 'Two-terminal graphene device (SiO₂ back gate)', file: 'two-terminal.json', recipe: EX_TWO },
+  two: { name: 'Graphene, two-terminal (SiO₂ back gate)', file: 'two-terminal.json', recipe: EX_TWO },
   hall: { name: 'Graphene bar with voltage arms (four-probe)', file: 'hall-bar.json', recipe: EX_HALL },
+  bn: { name: 'hBN/graphene/hBN bar, edge contacts', file: 'hbn-graphene-hbn.json', recipe: EX_BN },
+  mos2: { name: 'MoS₂ transistor, monolayer (Au contacts)', file: 'mos2-transistor.json', recipe: EX_MOS2 },
 };
 
 // ------------------------------------------------------------------ settings (teaching options)
@@ -43,6 +48,10 @@ const app = {
   runs: [], runCount: 0, job: null, revealed: false, last: null, hoverRun: null,
   pick: null,   // a point picked on the transfer curve: {run, i, map}; the maps show it instead of the live reading
 };
+
+// the channel material of the device in hand
+const isTmd = () => app.dev?.kind === 'tmd';
+const chName = () => app.dev?.chName || 'graphene';
 
 const view = createDeviceView($('viewCanvas'), { onProbe: setProbe, onHover: (t) => { $('viewInfo').textContent = t || viewModeInfo(); } });
 const iso = createIso($('isoCanvas'));
@@ -82,7 +91,7 @@ function loadFromFab() {
   }, 30);
 }
 function buildFrom(state, flow, rec, name, origin) {
-  const dev = extractDevice({ state }, flow);
+  const dev = extractDevice({ state }, flow, rec);
   Object.assign(app, { recipe: rec, recipeName: name, engine: { state }, origin, dev, fab: analyseFab(rec, dev), probes: {}, wiring: null, nsq: NaN, runs: [], revealed: false, last: null, pick: null });
   forgetCleared();
   $('fileName').textContent = name;
@@ -92,7 +101,27 @@ function buildFrom(state, flow, rec, name, origin) {
   if (dev.ok) newChip(url.get('chip') && !app._chipFromUrl ? (app._chipFromUrl = true, url.get('chip').toUpperCase()) : null);
   else { app.S = null; app.chip = null; $('chipRow').hidden = true; }
   if (dev.safeGateV) { const v = Math.floor(Math.min(dev.safeGateV * 0.67, 30)); $('swStart').value = -v; $('swStop').value = v; }
+  materialSetup();
   renderProbes(); renderAll(); fabStaleNote();
+}
+// what follows the channel material: the source (a transistor is measured at a fixed V_SD, on a log
+// scale; graphene with a small current, on a linear one), and the texts that name the material
+function materialSetup() {
+  const tm = isTmd(), ch = chName();
+  if (app.uiKind !== app.dev.kind) {
+    app.uiKind = app.dev.kind;
+    $('biasMode').value = tm ? 'V' : 'I'; syncBiasLabels(true);
+    if (tm) $('biasVal').value = 100;
+    $('tcLog').checked = tm; $('qtySel').value = tm ? 'ID' : 'G2';
+    if (tm) $('unitSel').value = 'uS';
+  }
+  for (const o of $('unitSel').options) if (o.value === 'g0') o.disabled = tm;
+  const T = { top: `Seen from above: ${ch}, electrodes, probes`, phi: `FEM: electric potential in the ${ch} and the metal`, j: `FEM: current density in the ${ch}`, n: `Carrier density in the ${ch} (model)` };
+  for (const b of $('viewSeg').querySelectorAll('button')) if (T[b.dataset.v]) b.title = T[b.dataset.v];
+  $('bandTip').setAttribute('data-tip', tm
+    ? '<b>Left:</b> the conduction and valence bands of MoS₂ around the gap, with the Fermi level E_F (red). The valence band is full; electrons appear in the conduction band when E_F comes up to its edge E_c.<br><br><b>Right:</b> E_F − E_c against the gate voltage, as the run goes. Below threshold E_F moves through the gap (slowly, where interface traps hold it); above threshold it stays close to the band edge, because the band takes up charge easily. The dashed curve is MoS₂ without donors and traps.<br><br>These are model quantities, not measured ones.'
+    : '<b>Left:</b> the Dirac cone of graphene, E = ±ħv_F|k|, filled with electrons up to the Fermi level E_F (shaded). The grey band around E = 0 is the spread of the charge puddles.<br><br><b>Right:</b> E_F against the gate voltage, as the run goes. E_F = 0 (the Dirac point) is where the conductance is lowest. The dashed curve is ideal, undoped graphene without traps: the measured curve is shifted by the residual doping and, between the forward and backward sweeps, by the trapped charge.<br><br>These are model quantities, not measured ones.');
+  renderModel();
 }
 // module: has Fab Studio changed since this device was taken from it? Say so; never rebuild unasked
 function fabStaleNote() {
@@ -184,7 +213,7 @@ function wiringState() {
   if (!on('S') || !on('D')) return { ready: false, msgs: [{ level: 'info', text: 'Place S and D on two electrodes to pass a current.' }] };
   if (p.S.e === p.D.e) return { ready: false, msgs: [{ level: 'fail', text: `S and D are on the same electrode (${E[p.S.e].name}): the current would only flow through the metal.` }] };
   const share = E[p.S.e].grPieces.some((g) => E[p.D.e].grPieces.includes(g));
-  if (!share) return { ready: false, msgs: [{ level: 'fail', text: `${E[p.S.e].name} and ${E[p.D.e].name} are not joined by graphene: no current can flow.` }] };
+  if (!share) return { ready: false, msgs: [{ level: 'fail', text: `${E[p.S.e].name} and ${E[p.D.e].name} are not joined by ${chName()}: no current can flow.` }] };
   if (!w?.S || !w?.D) return { ready: false, msgs: [{ level: 'fail', text: 'A needle is off the metal.' }] };
   const v4 = on('V1') && on('V2');
   if (on('V1') !== on('V2')) msgs.push({ level: 'info', text: 'Place both V1 and V2 for the voltmeter reading.' });
@@ -210,7 +239,7 @@ function renderProbes() {
 function autoWire() {
   const d = app.dev; if (!d) return;
   const E = d.electrodes.filter((e) => e.touches);
-  if (E.length < 2) { toast('Fewer than two electrodes touch the graphene.'); return; }
+  if (E.length < 2) { toast(`Fewer than two electrodes touch the ${chName()}.`); return; }
   // S and D: the two contacted electrodes furthest apart; V1, V2: two others between them, else the S/D pads
   let a = E[0], b = E[1], best = -1;
   for (const e1 of E) for (const e2 of E) { const dd = (e1.cx - e2.cx) ** 2 + (e1.cz - e2.cz) ** 2; if (dd > best && e1.grPieces.some((g) => e2.grPieces.includes(g))) { best = dd; a = e1; b = e2; } }
@@ -261,7 +290,7 @@ function startRun() {
   if (!app.S || !ws.ready) { toast(ws.msgs?.[0]?.text || 'Load a working device first.'); return; }
   if (app.S.broken) { breakdownNotice(); return; }
   if (app.S.bd.state === 'soft' && !app._measureLeaky) {
-    openModal(`<h2>The gate dielectric is leaking</h2><p>This chip had a soft breakdown at ${app.S.bd.at.toFixed(1)} V: a leakage path from the gate into the graphene. Every reading now carries a gate current, and the leak grows if the field gets close to breakdown again. The curves are no longer those of the device.</p><p>Rebuild the sample for clean data, or measure the broken chip on purpose (to see what leakage does).</p>
+    openModal(`<h2>The gate dielectric is leaking</h2><p>This chip had a soft breakdown at ${app.S.bd.at.toFixed(1)} V: a leakage path from the gate into the ${chName()}. Every reading now carries a gate current, and the leak grows if the field gets close to breakdown again. The curves are no longer those of the device.</p><p>Rebuild the sample for clean data, or measure the broken chip on purpose (to see what leakage does).</p>
       <div class="actions"><button class="btn" id="mAnyway">Measure anyway</button><button class="btn primary" id="mRebuild">Rebuild the sample</button></div>`, (m) => {
       m.querySelector('#mRebuild').onclick = () => { closeModal(); rebuildSample(); };
       m.querySelector('#mAnyway').onclick = () => { closeModal(); app._measureLeaky = true; startRun(); app._measureLeaky = false; };
@@ -381,35 +410,39 @@ function qtyOf(p, run, qty, unit) {
     case 'R4': return p.V12 / p.I / 1e3;
     case 'S2': return g((p.I / p.Vsd) * run.nsq);
     case 'IG': return Number.isFinite(p.IG) ? Math.abs(p.IG) * 1e9 : NaN;
+    case 'ID': return Math.abs(p.I) * 1e9;
     default: return NaN;
   }
 }
 function renderPlots() {
   const qty = $('qtySel').value, unit = $('unitSel').value;
-  $('unitSel').disabled = qty === 'R2' || qty === 'R4' || qty === 'IG';
+  $('unitSel').disabled = qty === 'R2' || qty === 'R4' || qty === 'IG' || qty === 'ID';
+  const tm = isTmd(), log = $('tcLog').checked;
   const G = unit === 'g0' ? '4e²/h' : 'µS';
-  const yLabel = { G2: `G (${G})`, R2: 'R (kΩ)', G4: `G₄ₚ (${G})`, R4: 'R₄ₚ (kΩ)', S2: `σ (${G})`, IG: '|I_G| (nA)' }[qty];
+  const yLabel = { G2: `G (${G})`, R2: 'R (kΩ)', G4: `G₄ₚ (${G})`, R4: 'R₄ₚ (kΩ)', S2: `σ (${G})`, IG: 'gate current (nA)', ID: 'current (nA)' }[qty];
   const series = app.runs.filter((r) => r.show).map((r) => ({ run: r, color: r.color, label: `Run ${r.id}`, single: r.single, pts: r.pts.map((p, i) => ({ i, Vg: p.Vg, dir: p.dir, sweep: p.sweep, y: qtyOf(p, r, qty, unit) })) }));
-  const fmt = (v) => (qty === 'IG' ? `${v.toPrecision(3)} nA` : qty[0] === 'R' ? `${v.toPrecision(4)} kΩ` : `${v.toPrecision(4)} ${G}`);
-  const ref = qty === 'S2' ? { y: unit === 'g0' ? 1 : G0_4 * 1e6, label: 'σ_min ≈ 4e²/h' } : null;
+  const fmt = (v) => (qty === 'IG' || qty === 'ID' ? si(v * 1e-9, 'A') : qty[0] === 'R' ? `${v.toPrecision(4)} kΩ` : `${v.toPrecision(4)} ${G}`);
+  const ref = qty === 'S2' && !tm ? { y: unit === 'g0' ? 1 : G0_4 * 1e6, label: 'σ_min ≈ 4e²/h' } : null;
   const sw = sweepParams();
-  tc.set({ series, pick: app.pick && { run: app.pick.run, i: app.pick.i }, yLabel, fmt, ref, xr: [Math.min(sw.start, sw.stop), Math.max(sw.start, sw.stop)] });
+  tc.set({ series, log, pick: app.pick && { run: app.pick.run, i: app.pick.i }, yLabel, fmt, ref, xr: [Math.min(sw.start, sw.stop), Math.max(sw.start, sw.stop)] });
   const any = series.some((s) => s.pts.some((p) => Number.isFinite(p.y)));
   $('tcMsg').hidden = any;
   $('tcMsg').textContent = !app.runs.length ? 'No measurement yet.' : (qty === 'G4' || qty === 'R4') && !any ? 'No voltmeter reading: place V1 and V2.' : qty === 'S2' && !any ? 'L/W unknown: place S and D.' : 'No measurement shown.';
   // bands
   $('bandMsg').hidden = settings.showBand; $('bandCanvas').style.visibility = settings.showBand ? 'visible' : 'hidden';
   if (settings.showBand && app.dev?.capMedian && app.chip) {
-    const C = app.dev.capMedian, last = app.last;
+    const last = app.last;
     const nT = app.S ? trapDensity(app.S.traps) : 0, Vg = last ? last.Vg : app.S ? app.S.Vg : 0;
-    const nCh = last ? last.nCh : densityFromQ((C * Vg) / QE - app.chip.nImp - nT, C);
+    const now = last && Number.isFinite(last.EFch) ? { n: last.nCh, EF: last.EFch } : channelState(app.dev, app.chip, Vg, nT);
+    const nCh = now.n, EF = now.EF;
     band.set({
-      EF: fermiEnergyEV(nCh), n: nCh, Vg, ePud: fermiEnergyEV(app.chip.n0),
+      kind: app.chip.kind, eg: app.chip.eg,
+      EF, n: nCh, Vg, ePud: tm ? 0 : fermiEnergyEV(app.chip.n0),
       xr: [Math.min(sw.start, sw.stop), Math.max(sw.start, sw.stop)],
-      ideal: (v) => fermiEnergyEV(densityFromQ((C * v) / QE, C)),
+      ideal: (v) => channelState(app.dev, app.chip, v, 0, { ideal: true }).EF,
       traces: app.runs.filter((r) => r.show && !r.single).map((r) => ({ color: r.color, pts: r.pts.map((p) => ({ Vg: p.Vg, EF: p.EF, dir: p.dir, sweep: p.sweep })) })),
     });
-    $('bandInfo').textContent = `E_F = ${fermiEnergyEV(nCh) >= 0 ? '+' : ''}${(fermiEnergyEV(nCh) * 1000).toFixed(0)} meV at ${Vg.toFixed(1)} V`;
+    $('bandInfo').textContent = `${tm ? 'E_F − E_c' : 'E_F'} = ${EF >= 0 ? '+' : ''}${(EF * 1000).toFixed(0)} meV at ${Vg.toFixed(1)} V`;
   } else { band.set(null); $('bandInfo').textContent = ''; }
 }
 
@@ -464,15 +497,18 @@ function renderReadout() {
   if (!r) rows.push(['', '<span class="hint">no reading yet</span>']);
   else {
     rows.push(['V_g', `${r.Vg.toFixed(2)} V`], ['I', si(r.I, 'A')], ['V_SD', si(r.Vsd, 'V')], ['V₁₂', Number.isFinite(r.V12) ? si(r.V12, 'V') : '—']);
-    rows.push(['R₂ₚ = V_SD / I', si(r.Vsd / r.I, 'Ω')], ['G₂ₚ', `${si(r.I / r.Vsd, 'S')} = ${(r.I / r.Vsd / G0_4).toFixed(2)}·4e²/h`]);
+    rows.push(['R₂ₚ = V_SD / I', si(r.Vsd / r.I, 'Ω')], ['G₂ₚ', isTmd() ? si(r.I / r.Vsd, 'S') : `${si(r.I / r.Vsd, 'S')} = ${(r.I / r.Vsd / G0_4).toFixed(2)}·4e²/h`]);
     if (Number.isFinite(r.V12)) rows.push(['R₄ₚ = V₁₂ / I', si(r.V12 / r.I, 'Ω')]);
     rows.push(['I_G (gate)', Number.isFinite(r.IG) ? si(r.IG, 'A') : '—']);
     if (app.S) { const f = app.S.fieldAt(r.Vg).worst; if (f) rows.push([`E in ${f.name}`, `<span style="color:${f.E > 0.8 * f.Ebd ? 'var(--fail)' : f.E > 0.5 * f.Ebd ? 'var(--warn)' : 'inherit'}">${(f.E / 1e8).toFixed(2)} MV/cm (${Math.round((100 * f.E) / f.Ebd)} % of E_bd)</span>`]); }
     if (r.state && r.state !== 'intact') rows.push(['', `<span style="color:var(--fail)">${r.state === 'soft' ? 'soft breakdown: the gate leaks' : 'hard breakdown'}</span>`]);
     if (r.inCompliance) rows.push(['', '<span style="color:var(--fail)">in compliance: reading clipped</span>']);
     if (settings.showBand) {
-      rows.push(['n (channel)', `${r.nCh >= 0 ? '' : '−'}${(Math.abs(r.nCh) / 1e16).toFixed(3)}·10¹² cm⁻²`, true]);
-      rows.push(['E_F (channel)', `${(r.EFch * 1000).toFixed(0)} meV`, true]);
+      if (isTmd()) { const nc = r.nCh / 1e4; rows.push(['n (electrons)', nc >= 1e10 ? `${(nc / 1e12).toFixed(3)}·10¹² cm⁻²` : nc >= 1e5 ? `${sci(nc, 1)} cm⁻²` : 'none (off)', true], ['E_F − E_c', `${(r.EFch * 1000).toFixed(0)} meV`, true]); }
+      else {
+        rows.push(['n (channel)', `${r.nCh >= 0 ? '' : '−'}${(Math.abs(r.nCh) / 1e16).toFixed(3)}·10¹² cm⁻²`, true]);
+        rows.push(['E_F (channel)', `${(r.EFch * 1000).toFixed(0)} meV`, true]);
+      }
     }
   }
   $('readout').innerHTML = rows.map(([k, v, model]) => `<span class="k">${k}</span><span class="v${model ? ' model' : ''}">${v}</span>`).join('');
@@ -488,100 +524,192 @@ function renderDevInfo() {
     for (const l of d.stackLayers.filter((q) => !q.gate)) rows.push([`E_bd ${l.name}`, `${(l.ebd / 1e8).toFixed(1)} MV/cm (κ ${l.eps}, ${l.tNm.toFixed(0)} nm)`]);
     rows.push(['Breakdown', `≈ ${d.vbdNom.toFixed(0)} V (safe ±${d.safeGateV.toFixed(0)} V)${app.S ? `; this chip ${app.S.vbd.toFixed(0)} V` : ''}`]);
   }
-  rows.push(['Graphene', `${d.grAreaUm2.toFixed(2)} µm²`]);
+  rows.push([d.kind === 'tmd' ? 'MoS₂' : 'Graphene', `${d.grAreaUm2.toFixed(2)} µm²${d.kind === 'tmd' ? `, ${d.chLayers === 1 ? 'monolayer' : d.chLayers + ' layers'}` : app.fab?.sub === 'encapsulated' ? ', between hBN' : ''}, width ${(d.widthNm / 1000).toFixed(2)} µm`]);
   const p = app.probes;
   if (Number.isFinite(app.nsq)) rows.push([`L/W (${d.electrodes[p.S.e].name}→${d.electrodes[p.D.e].name})`, `${app.nsq.toFixed(3)} □`]);
-  for (const e of d.electrodes) rows.push([e.name, `${e.stack.map((l) => `${MAT_NAMES[l.m]} ${l.nm.toFixed(0)}`).join(' / ')} nm${e.contactUm2 ? `, ${e.contactUm2.toFixed(2)} µm² on graphene` : e.edgeUm ? `, edge ${e.edgeUm.toFixed(2)} µm` : ', off the graphene'}`]);
+  for (const e of d.electrodes) rows.push([e.name, `${e.stack.map((l) => `${MAT_NAMES[l.m]} ${l.nm.toFixed(0)}`).join(' / ')} nm${e.contactUm2 ? `, ${e.contactUm2.toFixed(2)} µm² on ${d.chName}` : e.edgeUm ? `, edge ${e.edgeUm.toFixed(2)} µm` : `, off the ${d.chName}`}`]);
   $('devInfo').innerHTML = rows.map(([k, v]) => `<span class="k">${k}</span><span class="v" style="font-size:.8rem;white-space:normal;">${v}</span>`).join('');
 }
 function renderModel() {
-  $('modelCard').innerHTML = `<h3>The model <span class="q" data-tip="What the simulation computes, step by step. The numbers that describe this chip (doping, mobility, traps, contacts) come from the recipe and vary from chip to chip; they are typical literature values, not a calibration of any one cleanroom.">?</span></h3>
-  <details class="fold" open><summary>Gate and carriers</summary>
-  <p>The gate charges the graphene like a capacitor. Several dielectrics in the stack act in series:</p>
-  <div class="eq">1/C<sub>g</sub> = Σ t<sub>i</sub> / (ε<sub>0</sub>ε<sub>i</sub>)</div>
-  <p>Charge balance, with the residual doping n<sub>imp</sub>, the trapped charge n<sub>t</sub> and the quantum capacitance of the Dirac cone:</p>
-  <div class="eq">C<sub>g</sub>V<sub>g</sub>/e = n + n<sub>imp</sub> + n<sub>t</sub> + C<sub>g</sub>E<sub>F</sub>(n)/e²</div>
-  <div class="eq">E<sub>F</sub> = sgn(n)·ħv<sub>F</sub>√(π|n|)</div>
-  <p>The Dirac point (n = 0) lies at V<sub>D</sub> = e(n<sub>imp</sub>+n<sub>t</sub>)/C<sub>g</sub>; p-type doping puts it at positive V<sub>g</sub>.</p></details>
-  <details class="fold"><summary>Conductivity</summary>
-  <div class="eq">σ = [ 1/(eμ<sub>C</sub>√(n²+n<sub>0</sub>²)) + ρ<sub>LA</sub> + ρ<sub>sr</sub> ]<sup>−1</sup></div>
-  <p>Matthiessen's rule: the scattering mechanisms add. Charged impurities, corrugation and the remote surface phonons of the dielectric give mobilities that do not depend on n; they combine as</p>
-  <div class="eq">1/μ<sub>C</sub> = 1/μ<sub>imp</sub> + 1/μ<sub>corr</sub> + 1/μ<sub>SPP</sub></div>
-  <p>The graphene's own acoustic phonons (ρ<sub>LA</sub> ≈ 50 Ω) and short-range defects (ρ<sub>sr</sub>) give a resistivity that does not depend on n. Electron–hole puddles (n<sub>0</sub>) keep σ finite at the Dirac point: σ<sub>min</sub> ≈ 4e²/h.</p></details>
-  <details class="fold"><summary>Hysteresis</summary>
-  <p>Traps near the graphene (water, oxide defects) take up a share α of the gate charge, with delays of seconds (τ<sub>fast</sub>) and minutes (τ<sub>slow</sub>):</p>
-  <div class="eq">dn<sub>t</sub>/dt = (αC<sub>g</sub>V<sub>g</sub>/e − n<sub>t</sub>)/τ</div>
-  <p>The trapped charge screens the gate. Sweeping up, the traps still hold the charge of the negative gate: the Dirac point appears earlier than sweeping down.</p></details>
-  <details class="fold"><summary>Breakdown of the gate dielectric</summary>
+  const tm = isTmd(), ch = chName(), enc = !tm && app.fab?.sub === 'encapsulated';
+  const head = `<h3>The model <span class="q" data-tip="What the simulation computes, step by step, for the channel material of this device (${tm ? 'MoS₂, a semiconductor' : enc ? 'graphene between hBN' : 'graphene'}). The numbers that describe this chip (doping, mobility, traps, contacts) come from the recipe and vary from chip to chip; they are typical literature values, not a calibration of any one cleanroom.">?</span></h3>`;
+  const series = `<div class="eq">1/C<sub>g</sub> = Σ t<sub>i</sub> / (ε<sub>0</sub>ε<sub>i</sub>)</div>`;
+  const breakdown = `<details class="fold"><summary>Breakdown of the gate dielectric</summary>
   <p>The same displacement D = C<sub>g</sub>V<sub>g</sub> crosses every layer of the stack, so each carries the field</p>
   <div class="eq">E<sub>i</sub> = C<sub>g</sub>V<sub>g</sub> / (ε<sub>0</sub>ε<sub>i</sub>)</div>
   <p>A high-κ layer carries a small field, so the low-κ (or weak) layer breaks first. Breakdown strengths: SiO₂ ≈ 10, Si₃N₄ ≈ 8, hBN ≈ 8, HfO₂ ≈ 5, TiO₂ ≈ 1.5 MV/cm (≈ ±8 % from chip to chip).</p>
-  <p>Past it a conducting path burns through at one spot. <b>Soft breakdown</b>: a leak of ~10 nS from the gate into the graphene — a gate current I<sub>G</sub> flows and part of it comes out at the source, so the curves are distorted; the path grows while the field stays high. <b>Hard breakdown</b>: a short; the gate supply hits its current limit and the gate no longer acts. Either way, rebuild the sample.</p></details>
+  <p>Past it a conducting path burns through at one spot. <b>Soft breakdown</b>: a leak of ~10 nS from the gate into the ${ch} — a gate current I<sub>G</sub> flows and part of it comes out at the source, so the curves are distorted; the path grows while the field stays high. <b>Hard breakdown</b>: a short; the gate supply hits its current limit and the gate no longer acts. Either way, rebuild the sample.</p></details>`;
+  const trapEq = `<div class="eq">dn<sub>t</sub>/dt = (αC<sub>g</sub>V<sub>g</sub>/e − n<sub>t</sub>)/τ</div>`;
+  if (tm) {
+    $('modelCard').innerHTML = `${head}
+  <details class="fold" open><summary>A semiconductor channel</summary>
+  <p>MoS₂ is a semiconductor: a gap of ≈ ${app.chip?.eg ?? 1.8} eV separates the full valence band from the empty conduction band. As made it is n-type (sulphur vacancies), and the gate adds or removes electrons in the conduction band. Dielectrics in the stack act in series:</p>
+  ${series}
+  <p>A parabolic band in two dimensions has a constant density of states g = g<sub>s</sub>g<sub>v</sub>m*/(2πħ²), so at temperature T</p>
+  <div class="eq">n = g·kT·ln(1 + e<sup>(E<sub>F</sub>−E<sub>c</sub>)/kT</sup>)</div>
+  <p>Charge balance, with the donors n<sub>D</sub>, the slowly trapped charge n<sub>t</sub> and the interface traps D<sub>it</sub> (per area and eV):</p>
+  <div class="eq">C<sub>g</sub>V<sub>g</sub>/e = n − n<sub>D</sub> + n<sub>t</sub> + (C<sub>g</sub>/e + D<sub>it</sub>)(E<sub>F</sub>−E<sub>c</sub>)</div>
+  <p><b>Above threshold</b> nearly all the gate charge goes into the band: n ≈ C<sub>g</sub>(V<sub>g</sub> − V<sub>th</sub>)/e with V<sub>th</sub> ≈ −e(n<sub>D</sub> − n<sub>t</sub>)/C<sub>g</sub>, negative for an n-type channel (the transistor is on at V<sub>g</sub> = 0).</p>
+  <p><b>Below threshold</b> E<sub>F</sub> drops into the gap and n falls exponentially. The gate voltage needed per decade of current is the subthreshold swing</p>
+  <div class="eq">SS = ln10·(kT/e)·(1 + e·D<sub>it</sub>/C<sub>g</sub>)</div>
+  <p>60 mV per decade at best at room temperature; interface traps and a thick gate oxide make it much larger. There is no Dirac point and no minimum conductivity: the channel switches off, by 10⁶–10⁸. Holes are not reached with a back gate on oxide, so only the electron branch is modelled.</p></details>
+  <details class="fold"><summary>Conductivity</summary>
+  <div class="eq">σ = e·n·μ</div>
+  <p>Matthiessen's rule over charged impurities, MoS₂'s own phonons, the remote phonons of the dielectric and short-range defects (sulphur vacancies):</p>
+  <div class="eq">1/μ = 1/μ<sub>imp</sub> + 1/μ<sub>ph</sub> + 1/μ<sub>SPP</sub> + 1/μ<sub>sr</sub></div>
+  <p>The carriers are heavy (m* ≈ 0.5 m<sub>0</sub>, against massless carriers in graphene) and scatter strongly from phonons: 10–100 cm²/Vs at room temperature, a hundred times below graphene. A high-κ dielectric screens the charged impurities, but its soft phonons scatter in return.</p></details>
+  <details class="fold"><summary>Hysteresis</summary>
+  <p>Traps near the MoS₂ (water and oxygen on the surface, oxide defects) capture a share α of the gate charge, with delays of seconds (τ<sub>fast</sub>) and minutes (τ<sub>slow</sub>):</p>
+  ${trapEq}
+  <p>Trapped electrons shift the threshold. Sweeping up, the traps are still empty from the negative gate and the transistor turns on early; sweeping down, they are full and it turns off at a higher gate voltage.</p></details>
+  ${breakdown}
   <details class="fold"><summary>Contacts and the FEM</summary>
-  <p>The current spreads through the graphene and the metal, two sheets joined where the metal lies on the graphene by the contact resistivity ρ<sub>c</sub> (Ω·µm²). The finite-element model solves</p>
+  <p>A metal on MoS₂ makes a <b>Schottky barrier</b>. The Fermi level is pinned near the conduction band whatever the metal, so the barrier is modest for electrons, but it is the main resistance of many MoS₂ transistors. The barrier thins as the gate fills the MoS₂ under the metal with electrons; the model takes</p>
+  <div class="eq">ρ<sub>c</sub> = ρ<sub>c,ref</sub>·n<sub>ref</sub>/n,  n<sub>ref</sub> = 5·10¹² cm⁻²</div>
+  <p>so the contacts switch off together with the channel. A two-probe measurement therefore understates the mobility; four probes measure the channel alone.</p>
+  <p>The current spreads through the MoS₂ and the metal, two sheets joined by ρ<sub>c</sub> where the metal lies on the MoS₂. The finite-element model solves</p>
   <div class="eq">∇·(σ∇φ) = 0</div>
-  <p>with one square element per voxel column of the rebuilt device. Graphene under a contact is doped by the metal, and the doping fades into the channel over ≈ 60 nm.</p></details>`;
+  <p>with one square element per voxel column. The model is linear in the bias (small V<sub>SD</sub>): the curved I–V of a Schottky contact at low bias or low temperature, and current saturation at large V<sub>SD</sub>, are not included.</p></details>`;
+    return;
+  }
+  $('modelCard').innerHTML = `${head}
+  <details class="fold" open><summary>Gate and carriers</summary>
+  <p>${enc ? 'Graphene between two hBN crystals: flat, clean and sealed from the air. ' : ''}The gate charges the graphene like a capacitor. Several dielectrics in the stack act in series${enc ? ' (here the bottom hBN and the oxide)' : ''}:</p>
+  ${series}
+  <p>Charge balance, with the residual doping n<sub>imp</sub>, the trapped charge n<sub>t</sub> and the quantum capacitance of the Dirac cone:</p>
+  <div class="eq">C<sub>g</sub>V<sub>g</sub>/e = n + n<sub>imp</sub> + n<sub>t</sub> + C<sub>g</sub>E<sub>F</sub>(n)/e²</div>
+  <div class="eq">E<sub>F</sub> = sgn(n)·ħv<sub>F</sub>√(π|n|)</div>
+  <p>The Dirac point (n = 0) lies at V<sub>D</sub> = e(n<sub>imp</sub>+n<sub>t</sub>)/C<sub>g</sub>; p-type doping puts it at positive V<sub>g</sub>.${enc ? ' Encapsulated graphene is almost undoped: V<sub>D</sub> near 0 V.' : ''}</p></details>
+  <details class="fold"><summary>Conductivity</summary>
+  <div class="eq">σ = [ 1/(eμ<sub>C</sub>n<sub>eff</sub>) + ρ<sub>LA</sub> + ρ<sub>sr</sub> + ρ<sub>size</sub> ]<sup>−1</sup></div>
+  <div class="eq">n<sub>eff</sub> = √(n² + n<sub>0</sub>² + n<sub>th</sub>²)</div>
+  <p>Matthiessen's rule: the scattering mechanisms add. Charged impurities, corrugation and the remote surface phonons of the dielectric give mobilities that do not depend on n; they combine as</p>
+  <div class="eq">1/μ<sub>C</sub> = 1/μ<sub>imp</sub> + 1/μ<sub>corr</sub> + 1/μ<sub>SPP</sub></div>
+  <p>${enc ? 'Between hBN the impurity, corrugation and remote-phonon terms nearly vanish: what is left is the graphene\'s own acoustic phonons' : 'The graphene\'s own acoustic phonons'} (ρ<sub>LA</sub> ≈ 50 Ω) and short-range defects (ρ<sub>sr</sub>), a resistivity that does not depend on n. Two things keep σ finite at the Dirac point: electron–hole puddles (n<sub>0</sub>) and the carriers that temperature excites, n<sub>th</sub> = (π/6)(kT/ħv<sub>F</sub>)² ≈ 8·10¹⁰ cm⁻² at 300 K. ${enc ? 'Between hBN the puddles are fewer than n<sub>th</sub>: the Dirac point is thermal, and conducts several times better than 4e²/h (a peak of 1–2 kΩ per square, not 6.5 kΩ). Cooling the sample would sharpen it.' : 'On oxide the puddles are far more numerous than n<sub>th</sub>, and σ<sub>min</sub> ≈ 4e²/h.'}</p>
+  <p><b>Size limit.</b> The mean free path is l = (ħ/e)·μ·√(πn)${enc ? ': about a micrometre here, as large as the device' : ''}. When l approaches the channel width W the carriers scatter at the edges, which adds</p>
+  <div class="eq">ρ<sub>size</sub> = h / (2e²·k<sub>F</sub>·W),  k<sub>F</sub> = √(πn<sub>eff</sub>)</div>
+  <p>${enc ? 'For this device it is a large part of the resistance: the transport is partly ballistic, and the mobility you extract depends on the width of the channel.' : 'On oxide l is tens of nanometres and this term is negligible; in clean graphene between hBN it matters.'} Truly ballistic effects (electron focusing, negative bend resistance) are beyond this diffusive model.</p></details>
+  <details class="fold"><summary>Hysteresis</summary>
+  <p>Traps near the graphene (water, oxide defects) take up a share α of the gate charge, with delays of seconds (τ<sub>fast</sub>) and minutes (τ<sub>slow</sub>):</p>
+  ${trapEq}
+  <p>The trapped charge screens the gate. Sweeping up, the traps still hold the charge of the negative gate: the Dirac point appears earlier than sweeping down.${enc ? ' Sealed between hBN there is very little of it.' : ''}</p></details>
+  ${breakdown}
+  <details class="fold"><summary>Contacts and the FEM</summary>
+  <p>The current spreads through the graphene and the metal, two sheets joined ${enc ? 'along the etched edge of the stack, where the metal meets the graphene\'s edge (a one-dimensional <b>edge contact</b>, ρ<sub>edge</sub> in Ω·µm): the top of the graphene is covered by hBN' : 'where the metal lies on the graphene by the contact resistivity ρ<sub>c</sub> (Ω·µm²)'}. The finite-element model solves</p>
+  <div class="eq">∇·(σ∇φ) = 0</div>
+  <p>with one square element per voxel column of the rebuilt device. ${enc ? 'The metal dopes only the first ≈ 20 nm of graphene at the edge.' : 'Graphene under a contact is doped by the metal, and the doping fades into the channel over ≈ 60 nm.'}</p></details>`;
 }
 const LOCK = '● ● ●';
 function renderHidden() {
   const c = app.chip, f = app.fab;
   if (!c) { $('hiddenCard').innerHTML = '<h3>This chip</h3><p class="hint">Load a working device.</p>'; return; }
-  const show = app.revealed;
+  const show = app.revealed, tm = c.kind === 'tmd';
   const v = (s) => (show ? `<td class="v">${s}</td>` : `<td class="v locked">${LOCK}</td>`);
-  const VD0 = diracVoltage(app.dev, c, 0);
-  const rows = [
-    ['Residual doping n<sub>imp</sub>', `${(c.nImp / 1e16).toFixed(2)}·10¹² cm⁻² (V<sub>D</sub> ≈ ${VD0.toFixed(1)} V)`],
-    ['μ<sub>imp</sub> (charged impurities)', `${c.muParts.imp.toFixed(0)} cm²/Vs`],
-    ['μ<sub>corr</sub> (corrugation)', `${c.muParts.corr.toPrecision(2)} cm²/Vs`],
-    ['μ<sub>SPP</sub> (dielectric phonons)', Number.isFinite(c.muParts.spp) ? `${c.muParts.spp.toPrecision(2)} cm²/Vs` : 'none'],
-    ['ρ<sub>LA</sub> (acoustic phonons)', `${c.rhoLA.toFixed(0)} Ω (μ ${c.muParts.la.toPrecision(2)} at 10¹²)`],
-    ['ρ<sub>sr</sub> (short-range)', `${c.rhoShort.toFixed(0)} Ω`],
-    ['→ μ at 10¹² cm⁻²', `${c.muEffRef.toFixed(0)} cm²/Vs`],
-    ['σ<sub>min</sub>', `${(c.sigmaMin / G0_4).toFixed(2)}·4e²/h`],
-    ['Puddles n<sub>0</sub>', `${(c.n0 / 1e16).toFixed(3)}·10¹² cm⁻²`],
+  const VD0 = diracVoltage(app.dev, c, 0), C = app.dev.capMedian;
+  const tail = [
     ['Trap share α', `${c.alpha.toFixed(3)}`],
     ['τ<sub>fast</sub> / τ<sub>slow</sub>', `${c.tauFast.toFixed(1)} s / ${c.tauSlow.toFixed(0)} s`],
-    ['Contact ρ<sub>c</sub>', `${(c.rhoC * 1e12).toFixed(0)} Ω·µm²`],
-    ['Doping under the metal', `${(c.pUnder / 1e16).toFixed(1)}·10¹² cm⁻² ${c.pUnder >= 0 ? 'holes' : 'electrons'}`],
-    ['Breakdown', `${(app.dev.vbdNom * c.ebdScale).toFixed(0)} V`],
   ];
+  let rows;
+  if (tm) {
+    const ss = Math.LN10 * KT_EV * (1 + (QE * c.dit) / C) * 1000, rsh = 1 / (QE * c.nRefC * c.mu), rcw = Math.sqrt(c.rhoC * rsh) * 1e3;
+    rows = [
+      ['Donors n<sub>D</sub>', `${(c.nD / 1e16).toFixed(2)}·10¹² cm⁻² (V<sub>th</sub> ≈ ${VD0.toFixed(1)} V)`],
+      ['Layers, gap', `${c.layers}, ≈ ${c.eg} eV (g<sub>v</sub> = ${c.gv}, m* = ${c.mEff} m<sub>0</sub>)`],
+      ['μ<sub>imp</sub> (charged impurities)', `${c.muParts.imp.toFixed(0)} cm²/Vs`],
+      ['μ<sub>ph</sub> (MoS₂ phonons)', `${c.muParts.ph.toFixed(0)} cm²/Vs`],
+      ['μ<sub>SPP</sub> (dielectric phonons)', Number.isFinite(c.muParts.spp) ? `${c.muParts.spp.toFixed(0)} cm²/Vs` : 'none'],
+      ['μ<sub>sr</sub> (short-range)', `${c.muParts.sr.toFixed(0)} cm²/Vs`],
+      ['→ μ', `${c.muCm2.toFixed(1)} cm²/Vs`],
+      ['Interface traps D<sub>it</sub>', `${(c.dit / 1e16).toFixed(2)}·10¹² cm⁻²eV⁻¹ (SS ≈ ${ss >= 1000 ? (ss / 1000).toFixed(2) + ' V' : ss.toFixed(0) + ' mV'}/decade)`],
+      ...tail,
+      ['Contact ρ<sub>c</sub> at 5·10¹² cm⁻²', `${(c.rhoC * 1e12).toFixed(0)} Ω·µm² (R<sub>c</sub>·W ≈ ${rcw.toFixed(1)} kΩ·µm)`],
+      ['Breakdown', `${(app.dev.vbdNom * c.ebdScale).toFixed(0)} V`],
+    ];
+  } else {
+    rows = [
+      ['Residual doping n<sub>imp</sub>', `${(c.nImp / 1e16).toFixed(2)}·10¹² cm⁻² (V<sub>D</sub> ≈ ${VD0.toFixed(1)} V)`],
+      ['μ<sub>imp</sub> (charged impurities)', `${c.muParts.imp.toFixed(0)} cm²/Vs`],
+      ['μ<sub>corr</sub> (corrugation)', `${c.muParts.corr.toPrecision(2)} cm²/Vs`],
+      ['μ<sub>SPP</sub> (dielectric phonons)', Number.isFinite(c.muParts.spp) ? `${c.muParts.spp.toPrecision(2)} cm²/Vs` : 'none'],
+      ['ρ<sub>LA</sub> (acoustic phonons)', `${c.rhoLA.toFixed(0)} Ω (μ ${c.muParts.la.toPrecision(2)} at 10¹²)`],
+      ['ρ<sub>sr</sub> (short-range)', `${c.rhoShort.toFixed(0)} Ω`],
+      ['ρ<sub>size</sub> at 10¹² (width ' + (c.lc * 1e9).toFixed(0) + ' nm)', `${c.rhoSizeRef.toFixed(0)} Ω`],
+      ['→ μ at 10¹² cm⁻²', `${c.muEffRef.toFixed(0)} cm²/Vs`],
+      ['σ at the Dirac point', `${(c.sigmaDirac / G0_4).toFixed(2)}·4e²/h${c.n0 > 0 ? '' : ' (thermal)'}`],
+      ['Puddles n<sub>0</sub>', c.n0 > 0 ? `${(c.n0 / 1e16).toFixed(3)}·10¹² cm⁻²` : 'below the thermal carriers'],
+      ['Thermal carriers n<sub>th</sub>', `${(c.nth / 1e16).toFixed(3)}·10¹² cm⁻² (300 K)`],
+      ...tail,
+      f.sub === 'encapsulated' && app.dev.edgeContact.length ? ['Edge contact ρ<sub>edge</sub>', `${(c.rhoEdge * 1e6).toFixed(0)} Ω·µm`] : ['Contact ρ<sub>c</sub>', `${(c.rhoC * 1e12).toFixed(0)} Ω·µm²`],
+      ['Doping under the metal', `${(c.pUnder / 1e16).toFixed(1)}·10¹² cm⁻² ${c.pUnder >= 0 ? 'holes' : 'electrons'}`],
+      ['Breakdown', `${(app.dev.vbdNom * c.ebdScale).toFixed(0)} V`],
+    ];
+  }
   const hasData = app.runs.some((r) => r.pts.length >= 10);
   const btn = !settings.allowReveal ? '<p class="hint">Revealing is switched off for this session.</p>'
     : show ? '<button class="btn small" id="btnHide">Hide again</button>'
     : `<button class="btn small" id="btnReveal" ${hasData ? '' : 'disabled'}>Reveal</button> <span class="hint">${hasData ? 'compare with your own analysis first' : 'measure first'}</span>`;
-  $('hiddenCard').innerHTML = `<h3>This chip <span class="q" data-tip="The properties of this chip, set by how it was made (substrate, resist residue, contact cleaning, contact metal) plus a chip-to-chip spread. They are hidden: find them from your measurements (the Dirac point, the minimum conductivity, the slope, the hysteresis), then compare.">?</span></h3>
+  const find = tm ? 'the threshold voltage, the slope above it, the subthreshold swing, the hysteresis' : 'the Dirac point, the minimum conductivity, the slope, the hysteresis';
+  $('hiddenCard').innerHTML = `<h3>This chip <span class="q" data-tip="The properties of this chip, set by how it was made (substrate, resist residue, contact cleaning, contact metal) plus a chip-to-chip spread. They are hidden: find them from your measurements (${find}), then compare.">?</span></h3>
     <table class="hid">${rows.map(([k, s]) => `<tr><td>${k}</td>${v(s)}</tr>`).join('')}</table><div style="margin-top:.45rem;">${btn}</div>
     ${show ? `<details class="fold" open style="margin-top:.45rem;"><summary>Why: from the recipe</summary><ul>${f.reasons.map((r) => `<li>${esc(r.text)}</li>`).join('')}</ul><p class="hint">Typical literature values, with a chip-to-chip spread; not a calibration of any one cleanroom.</p></details>` : ''}`;
   $('btnReveal') && ($('btnReveal').onclick = () => { app.revealed = true; renderHidden(); });
   $('btnHide') && ($('btnHide').onclick = () => { app.revealed = false; renderHidden(); });
 }
-// a first analysis of the latest run: Dirac points, hysteresis, field-effect mobility
+// a first analysis of the latest run. Graphene: Dirac points, hysteresis, field-effect mobility, σ_min.
+// MoS₂: threshold voltage (linear extrapolation), hysteresis, field-effect mobility, subthreshold swing, on/off.
 function renderHelper() {
   const card = $('helperCard');
   if (!settings.showHelper) { card.hidden = true; return; }
   card.hidden = false;
+  const tm = isTmd();
   const run = [...app.runs].reverse().find((r) => !r.single && r.pts.length > 10);
-  if (!run || !app.dev?.capMedian) { card.innerHTML = '<h3>Analysis</h3><p class="hint">After a run: the Dirac points, the hysteresis and the field-effect mobility.</p>'; return; }
+  if (!run || !app.dev?.capMedian) { card.innerHTML = `<h3>Analysis</h3><p class="hint">After a run: ${tm ? 'the threshold voltage, the hysteresis, the field-effect mobility, the subthreshold swing and the on/off ratio' : 'the Dirac points, the hysteresis and the field-effect mobility'}.</p>`; return; }
   const C = app.dev.capMedian, lastSweep = Math.max(...run.pts.map((p) => p.sweep));
   const legs = [1, -1].map((dir) => run.pts.filter((p) => p.sweep === lastSweep && p.dir === dir));
-  const rows = [];
-  const vd = legs.map((leg) => { if (leg.length < 5) return NaN; const m = leg.reduce((a, b) => (b.Vsd / b.I > a.Vsd / a.I ? b : a)); return m.Vg; });
   const dirName = run.sw.stop >= run.sw.start ? ['up', 'down'] : ['down', 'up'];
-  if (Number.isFinite(vd[0])) rows.push([`V_D sweeping ${dirName[0]}`, `${vd[0].toFixed(1)} V`]);
-  if (Number.isFinite(vd[1])) rows.push([`V_D sweeping ${dirName[1]}`, `${vd[1].toFixed(1)} V`]);
-  if (Number.isFinite(vd[0]) && Number.isFinite(vd[1])) rows.push(['Hysteresis ΔV_D', `${Math.abs(vd[1] - vd[0]).toFixed(1)} V`]);
-  const vdm = vd.filter(Number.isFinite); if (vdm.length) rows.push(['n_imp ≈ C·V_D/e', `${((C * (vdm.reduce((a, b) => a + b) / vdm.length)) / QE / 1e16).toFixed(2)}·10¹² cm⁻²`]);
-  // μ_FE = (L/W)(1/C) max|dG/dVg| on the first leg, two-probe (contacts included → a lower bound)
-  const leg = legs[0];
-  if (leg.length > 6 && Number.isFinite(run.nsq)) {
-    let best = 0;
-    for (let i = 2; i < leg.length - 2; i++) { const dG = leg[i + 2].I / leg[i + 2].Vsd - leg[i - 2].I / leg[i - 2].Vsd, dV = leg[i + 2].Vg - leg[i - 2].Vg; if (dV) best = Math.max(best, Math.abs(dG / dV)); }
-    rows.push(['μ_FE (two-probe)', `${((run.nsq * best) / C * 1e4).toFixed(0)} cm²/Vs`]);
+  const rows = [], G = (p) => p.I / p.Vsd;
+  let tip, note;
+  if (tm) {
+    // the steepest point of G(V_g) on each leg; its tangent meets G = 0 at V_th
+    const fit = legs.map((leg) => {
+      let best = null;
+      for (let i = 2; i < leg.length - 2; i++) { const dV = leg[i + 2].Vg - leg[i - 2].Vg, gm = dV ? (G(leg[i + 2]) - G(leg[i - 2])) / dV : 0; if (gm > 0 && (!best || gm > best.gm)) best = { gm, vth: leg[i].Vg - G(leg[i]) / gm }; }
+      return best;
+    });
+    fit.forEach((b, k) => { if (b) rows.push([`V_th sweeping ${dirName[k]}`, `${b.vth.toFixed(1)} V`]); });
+    if (fit[0] && fit[1]) rows.push(['Hysteresis ΔV_th', `${Math.abs(fit[1].vth - fit[0].vth).toFixed(1)} V`]);
+    if (fit[0]) rows.push([`n_D − n_t ≈ −C_g·V_th/e (${dirName[0]})`, `${((-C * fit[0].vth) / QE / 1e16).toFixed(2)}·10¹² cm⁻²`]);
+    if (fit[0] && Number.isFinite(run.nsq)) rows.push(['μ_FE (two-probe)', `${(((run.nsq * fit[0].gm) / C) * 1e4).toFixed(1)} cm²/Vs`]);
+    // subthreshold swing: the steepest decade of |I| between the noise floor and 1 % of the on current
+    const leg = legs[0], I = (p) => Math.abs(p.I), Imax = Math.max(...leg.map(I)), Imin = Math.min(...leg.map(I));
+    let ss = Infinity;
+    for (let i = 0; i + 2 < leg.length; i++) { const a = I(leg[i]), b = I(leg[i + 2]); if (Math.min(a, b) < 3e-11 || Math.max(a, b) > 0.01 * Imax) continue; const dl = Math.abs(Math.log10(b / a)); if (dl > 0.05) ss = Math.min(ss, Math.abs(leg[i + 2].Vg - leg[i].Vg) / dl); }
+    rows.push(['Subthreshold swing', Number.isFinite(ss) ? (ss >= 1 ? `${ss.toFixed(2)} V/decade` : `${(ss * 1000).toFixed(0)} mV/decade`) : '— (no points between off and on)']);
+    const floor = Imin < 1e-11;
+    rows.push(['On/off ratio', Imax > 0 ? `${floor ? '≥ ' : ''}10^${Math.log10(Imax / Math.max(Imin, 5e-12)).toFixed(1)}${floor ? ' (off current below the noise)' : ''}` : '—']);
+    tip = `Read off Run ${run.id}, last sweep. V_th: the tangent at the steepest point of G(V_g), extended to G = 0. μ_FE = (L/W)(1/C_g)·max dG/dV_g. The subthreshold swing is the gate voltage per decade of current below threshold (use the log scale). Two-probe numbers include the Schottky contacts, which for MoS₂ are often the larger part: μ_FE comes out too low. Four-probe data avoid that.`;
+    note = `Run ${run.id}, sweep ${lastSweep}. Two-probe values include the contacts: μ_FE is then a lower bound.`;
+  } else {
+    const vd = legs.map((leg) => { if (leg.length < 5) return NaN; const m = leg.reduce((a, b) => (b.Vsd / b.I > a.Vsd / a.I ? b : a)); return m.Vg; });
+    if (Number.isFinite(vd[0])) rows.push([`V_D sweeping ${dirName[0]}`, `${vd[0].toFixed(1)} V`]);
+    if (Number.isFinite(vd[1])) rows.push([`V_D sweeping ${dirName[1]}`, `${vd[1].toFixed(1)} V`]);
+    if (Number.isFinite(vd[0]) && Number.isFinite(vd[1])) rows.push(['Hysteresis ΔV_D', `${Math.abs(vd[1] - vd[0]).toFixed(1)} V`]);
+    const vdm = vd.filter(Number.isFinite); if (vdm.length) rows.push(['n_imp ≈ C·V_D/e', `${((C * (vdm.reduce((a, b) => a + b) / vdm.length)) / QE / 1e16).toFixed(2)}·10¹² cm⁻²`]);
+    // μ_FE = (L/W)(1/C) max|dG/dVg| on the first leg, two-probe (contacts included → a lower bound)
+    const leg = legs[0];
+    if (leg.length > 6 && Number.isFinite(run.nsq)) {
+      let best = 0;
+      for (let i = 2; i < leg.length - 2; i++) { const dG = G(leg[i + 2]) - G(leg[i - 2]), dV = leg[i + 2].Vg - leg[i - 2].Vg; if (dV) best = Math.max(best, Math.abs(dG / dV)); }
+      rows.push(['μ_FE (two-probe)', `${((run.nsq * best) / C * 1e4).toFixed(0)} cm²/Vs`]);
+    }
+    const gmin = Math.min(...leg.map(G));
+    if (Number.isFinite(run.nsq)) rows.push(['σ_min (two-probe)', `${((gmin * run.nsq) / G0_4).toFixed(2)}·4e²/h`]);
+    tip = `Read off Run ${run.id}, last sweep. V_D: where the two-probe resistance peaks. μ_FE = (L/W)(1/C_g)·max|dG/dV_g|. Both two-probe numbers include the contact resistance, so μ_FE and σ_min come out too low. Four-probe data avoid that.`;
+    note = `Run ${run.id}, sweep ${lastSweep}. Two-probe values include the contacts: μ_FE is then a lower bound.`;
   }
-  const gmin = Math.min(...leg.map((p) => p.I / p.Vsd));
-  if (Number.isFinite(run.nsq)) rows.push(['σ_min (two-probe)', `${((gmin * run.nsq) / G0_4).toFixed(2)}·4e²/h`]);
-  card.innerHTML = `<h3>Analysis <span class="q" data-tip="Read off Run ${run.id}, last sweep. V_D: where the two-probe resistance peaks. μ_FE = (L/W)(1/C_g)·max|dG/dV_g|. Both two-probe numbers include the contact resistance, so μ_FE and σ_min come out too low. Four-probe data avoid that.">?</span></h3>
-    <div class="readout">${rows.map(([k, v]) => `<span class="k">${k}</span><span class="v">${v}</span>`).join('')}</div><p class="hint" style="margin-top:.35rem;">Run ${run.id}, sweep ${lastSweep}. Two-probe values include the contacts: μ_FE is then a lower bound.</p>`;
+  card.innerHTML = `<h3>Analysis <span class="q" data-tip="${tip}">?</span></h3>
+    <div class="readout">${rows.map(([k, v]) => `<span class="k">${k}</span><span class="v">${v}</span>`).join('')}</div><p class="hint" style="margin-top:.35rem;">${note}</p>`;
 }
 
 function renderCards() {
@@ -614,7 +742,8 @@ function exportCsv() {
   const runs = app.runs.filter((r) => r.pts.length);
   if (!runs.length) { toast('Nothing measured yet.'); return; }
   const d = app.dev, lines = [];
-  lines.push(`# Graphene FET transport lab — measured transfer curves`);
+  lines.push(`# 2D FET transport lab — measured transfer curves`);
+  if (d) lines.push(`# channel: ${d.kind === 'tmd' ? `MoS2, ${d.chLayers === 1 ? 'monolayer' : d.chLayers + ' layers'}` : app.fab?.sub === 'encapsulated' ? 'graphene between hBN' : 'graphene'}`);
   lines.push(`# exported ${new Date().toISOString()}`);
   lines.push(`# recipe: ${app.recipeName}`);
   if (d?.capMedian) lines.push(`# gate stack: ${d.mainStack}; C_g = ${(d.capMedian * 1e5).toFixed(3)} nF/cm^2 (${(d.capMedian / QE / 1e15).toFixed(4)}e11 cm^-2/V)`);
@@ -622,14 +751,14 @@ function exportCsv() {
     lines.push(`# run ${r.id}: chip ${r.chip}; probes ${PROBES.filter((k) => r.probes[k]).map((k) => `${k}=${r.electrodes[k] || d.electrodes[r.probes[k].e]?.name || '?'}(${(r.probes[k].x / 1000).toFixed(3)},${(r.probes[k].z / 1000).toFixed(3)} um)`).join(' ')}; bias ${r.bias.mode === 'I' ? `I = ${si(r.bias.value, 'A')}` : `V = ${si(r.bias.value, 'V')}`}; ${r.single ? 'single readings' : `sweep ${r.sw.start} to ${r.sw.stop} V, step ${r.sw.step} V, dwell ${r.sw.dwell} s, ${r.sw.sweeps} sweep(s)${r.sw.loop ? ' (loops)' : ''}`}; L/W(S-D) = ${Number.isFinite(r.nsq) ? r.nsq.toFixed(4) : 'n/a'}`);
   }
   const head = ['run', 'sweep', 'direction', 't_s', 'Vg_V', 'I_A', 'V_SD_V', 'V_12_V', 'G_2p_S', 'R_2p_Ohm', 'G_4p_S', 'R_4p_Ohm', 'compliance', 'I_G_A', 'dielectric'];
-  if (settings.csvModel) head.push('n_channel_cm-2', 'EF_channel_eV');
+  if (settings.csvModel) { head.push('n_channel_cm-2', 'EF_channel_eV'); lines.push(`# EF_channel_eV: ${isTmd() ? 'E_F - E_c (from the conduction-band edge)' : 'E_F from the Dirac point'}`); }
   lines.push(head.join(','));
   for (const r of runs) for (const p of r.pts) {
     const row = [r.id, p.sweep, p.dir > 0 ? 'fwd' : 'bwd', p.t.toFixed(2), p.Vg.toFixed(4), p.I.toExponential(6), p.Vsd.toExponential(6), Number.isFinite(p.V12) ? p.V12.toExponential(6) : '', (p.I / p.Vsd).toExponential(6), (p.Vsd / p.I).toExponential(6), Number.isFinite(p.V12) ? (p.I / p.V12).toExponential(6) : '', Number.isFinite(p.V12) ? (p.V12 / p.I).toExponential(6) : '', p.comp ? 1 : 0, Number.isFinite(p.IG) ? p.IG.toExponential(4) : '', p.bd || 'intact'];
     if (settings.csvModel) row.push((p.nCh / 1e4).toExponential(5), p.EF.toFixed(5));
     lines.push(row.join(','));
   }
-  const base = (app.recipeName || 'graphene-fet').replace(/\.json$/i, '').replace(/[^\w.-]+/g, '_');
+  const base = (app.recipeName || '2d-fet').replace(/\.json$/i, '').replace(/[^\w.-]+/g, '_');
   download(`${base}_chip-${app.chipCode}.csv`, lines.join('\n') + '\n');
 }
 
@@ -640,8 +769,8 @@ function openSettings() {
     <h4>Teaching options</h4>
     ${LOCKED ? '<p class="hint">These options were set by the link you opened (lock=1) and cannot be changed here.</p>' : ''}
     ${ck('allowReveal', 'Allow revealing the chip\'s hidden parameters', 'After a measurement, a Reveal button shows doping, mobility terms, traps and contacts, with the reasons from the recipe.')}
-    ${ck('showHelper', 'Show the analysis helper', 'Dirac points, hysteresis and field-effect mobility read off the last run. Switch off when students should do this themselves.')}
-    ${ck('showBand', 'Show the band diagram and the model readings (n, E_F)', 'These are model quantities; they also show where the Dirac point is.')}
+    ${ck('showHelper', 'Show the analysis helper', 'Graphene: Dirac points, hysteresis, field-effect mobility. MoS₂: threshold, subthreshold swing, on/off ratio, mobility. Read off the last run; switch off when students should do this themselves.')}
+    ${ck('showBand', 'Show the band diagram and the model readings (n, E_F)', 'These are model quantities; they also show where the Dirac point (graphene) or the band edge (MoS₂) is.')}
     ${ck('showMaps', 'Show the FEM field maps (potential, current, carriers)')}
     ${ck('breakdown', 'The gate dielectric can break down (soft leak or hard short)', 'Off: the gate supply is clamped just below the breakdown voltage instead.')}
     ${ck('csvModel', 'Include the model columns (n, E_F) in the CSV export')}
@@ -649,7 +778,7 @@ function openSettings() {
     <div class="row"><span>Chip code</span><input class="field" id="setChip" style="width:7rem;" value="${esc(app.chipCode)}" ${app.dev?.ok ? '' : 'disabled'}><button class="btn small" id="setChipGo" ${app.dev?.ok ? '' : 'disabled'}>Use this chip</button></div>
     <p class="hint">The same recipe and chip code always give the same chip. For a class: give everyone the same code (or none, for a different chip each).</p>
     <h4>Links for a class</h4>
-    <p class="hint">Add to the page address, e.g. <code>?reveal=0&amp;helper=0&amp;lock=1</code>. Keys: reveal, helper, band, maps, breakdown, csvmodel (1 or 0), chip=CODE, example=two|hall, lock=1.</p>
+    <p class="hint">Add to the page address, e.g. <code>?reveal=0&amp;helper=0&amp;lock=1</code>. Keys: reveal, helper, band, maps, breakdown, csvmodel (1 or 0), chip=CODE, example=two|hall|bn|mos2, lock=1.</p>
     <div class="actions"><button class="btn primary" data-close>Close</button></div>`, (m) => {
     for (const c of m.querySelectorAll('[data-k]')) c.onchange = () => { settings[c.dataset.k] = c.checked; saveSettings(); applySettings(); };
     m.querySelector('#setChipGo').onclick = () => { const v = m.querySelector('#setChip').value.trim().toUpperCase(); if (v) { newChip(v); closeModal(); } };
@@ -661,18 +790,19 @@ function applySettings() {
   renderAll();
 }
 function openHelp() {
-  openModal(`<h2>Graphene FET — transport lab</h2>
-    <p>Measure the gate-dependent conductance of a graphene field-effect transistor that you designed and "made" in <b>EBL Workbench</b>.</p>
+  openModal(`<h2>2D FET — transport lab</h2>
+    <p>Measure the gate-dependent conductance of a field-effect transistor with a two-dimensional channel that you designed and "made" in <b>EBL Workbench</b>. Three kinds of channel are understood: <b>graphene</b> on a dielectric, graphene between hBN (<b>hBN/graphene/hBN</b>), and <b>MoS₂</b> (bare or between hBN). The physics, the plots and the texts follow the material of the device you load. A sample with both graphene and MoS₂ is a heterostructure: the calculations are not yet capable of handling such more complex systems, and the app says so.</p>
     <h4>How to</h4>
-    <p><b>1 · Device</b> — load the recipe (Fab Studio → Download recipe). The app rebuilds the device with the Workbench's fab engine and checks it: graphene, electrodes touching it, a current path, the gate dielectric and its breakdown.<br>
+    <p><b>1 · Device</b> — load the recipe (Fab Studio → Download recipe). The app rebuilds the device with the Workbench's fab engine and checks it: the 2D material, electrodes touching it, a current path, the gate dielectric and its breakdown.<br>
     <b>2 · Wiring</b> — put the needles S, D (current) and V1, V2 (voltmeter) on the electrodes: <b>Place</b>, then click on metal; drag to move. Choose the source (current or voltage) and its compliance.<br>
     <b>3 · Gate sweep</b> — start, stop, step, dwell per point, number of sweeps.<br>
     <b>4 · Measure</b> — Run. Each run is kept; export them as CSV for your analysis.</p>
     <h4>What is simulated</h4>
-    <p>The transfer curve comes from a finite-element solution of the current through the graphene and the metal, on the rebuilt device (one element per voxel column). Doping, mobility (Matthiessen's rule over impurities, corrugation, dielectric and acoustic phonons), puddles, trap hysteresis and contact resistance follow from the recipe, with a chip-to-chip spread. Room temperature, small bias (linear response), diffusive transport.</p>
-    <p class="hint">The material parameters are typical literature values, not a calibration of any one cleanroom. Devices much shorter than the mean free path (clean, encapsulated graphene) are partly ballistic, which this diffusive model does not include.</p>
+    <p>The transfer curve comes from a finite-element solution of the current through the channel and the metal, on the rebuilt device (one element per voxel column). Doping, mobility (Matthiessen's rule), trap hysteresis and contact resistance follow from the recipe, with a chip-to-chip spread. Room temperature, small bias (linear response), diffusive transport.</p>
+    <p><b>Graphene</b>: a Dirac cone with electrons and holes, a Dirac point shifted by doping, a minimum conductivity near 4e²/h. Between hBN the mean free path reaches the channel width, and scattering at the edges is added as a size limit.<br><b>MoS₂</b>: an n-type semiconductor with a gap; a threshold voltage, a subthreshold swing set by interface traps, an on/off ratio of many decades (use the log scale), mobilities of 10–100 cm²/Vs, and Schottky contacts that switch off with the channel.</p>
+    <p class="hint">The material parameters are typical literature values, not a calibration of any one cleanroom. Truly ballistic effects in clean graphene, and the non-linear I–V of Schottky contacts, are not included.</p>
     <h4>Mouse</h4>
-    <p>Device view: click to place a needle, drag a needle to move it, hover for the position and the local field. 3D: drag to rotate, scroll to zoom. Transfer curve: hover for the values.</p>
+    <p>Device view: click to place a needle, drag a needle to move it, hover for the position and the local field. 3D: drag to rotate, scroll to zoom. Transfer curve: hover for the values, click a point for its maps.</p>
     <div class="actions"><button class="btn primary" data-close>Close</button></div>`);
 }
 
@@ -726,7 +856,7 @@ $('btnClearPlot').onclick = clearRuns; $('btnClearRuns').onclick = clearRuns;
 $('btnExport').onclick = exportCsv; $('btnExport2').onclick = exportCsv;
 $('btnSettings').onclick = openSettings;
 $('btnHelp').onclick = openHelp; $('brand').onclick = openHelp;
-$('qtySel').onchange = renderPlots; $('unitSel').onchange = renderPlots;
+$('qtySel').onchange = renderPlots; $('unitSel').onchange = renderPlots; $('tcLog').onchange = renderPlots;
 for (const b of $('viewSeg').querySelectorAll('button')) b.onclick = () => setViewMode(b.dataset.v);
 $('btnLive').onclick = unpick;
 $('showMesh').onchange = () => view.setMesh($('showMesh').checked);
@@ -738,7 +868,7 @@ syncBiasLabels(false);
 renderProbes(); applySettings();
 if (MODULE) {
   $('btnFromFab').hidden = false;
-  $('brand').innerHTML = 'Graphene FET <small>transport lab · in EBL Workbench</small>';
+  $('brand').innerHTML = '2D FET <small>transport lab · in EBL Workbench</small>';
   $('viewMsg').textContent = 'Take the device from Fab Studio (button above), load a recipe, or pick an example.';
   $('btnFromFab').onclick = loadFromFab;
 } else {
@@ -754,6 +884,6 @@ const redraw = () => { view.draw(); tc.draw(); band.draw(); if (viewMode === '3d
 const api = { app, settings, loadRecipe, loadFromFab, autoWire, startRun, setViewMode, newChip, redraw, pick: pickPoint, unpick, locatePoint: (run, i) => tc.locate(run, i),
   // the module became visible: take Fab Studio's device the first time, else only say if it changed
   show() { if (MODULE && !app.dev) { const snap = env.host?.fabSnapshot?.({ peek: true }); if (snap && snap.recipe.steps.length && snap.state?.D >= 3) loadFromFab(); } fabStaleNote(); requestAnimationFrame(redraw); } };
-window.__gfet = api;
+window.__fet2d = window.__gfet = api;
 return api;
 }

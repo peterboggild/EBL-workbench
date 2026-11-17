@@ -221,9 +221,9 @@ export function createDeviceView(canvas, { onProbe, onHover } = {}) {
   }
 
   function legend(cx, F, fs, lw) {
-    const items = F ? [[[226, 196, 120], 'electrode (metal)'], [[236, 239, 243], 'no graphene']]
-      : [[[92, 94, 102], 'graphene'], [[226, 186, 86], 'electrode (Cr/Au)'], [[186, 140, 44], 'metal on graphene (contact)', true],
-        ...(dev.fracTopHBN > 0 ? [[[120, 140, 175], 'graphene under hBN']] : []),
+    const items = F ? [[[226, 196, 120], 'electrode (metal)'], [[236, 239, 243], 'no ' + dev.chName]]
+      : [[[92, 94, 102], dev.chName], [[226, 186, 86], 'electrode (metal)'], [[186, 140, 44], `metal on ${dev.chName} (contact)`, true],
+        ...(dev.fracTopHBN > 0 ? [[[120, 140, 175], dev.chName + ' under hBN']] : []),
         ...(dev.resistLeft.some((v) => v) ? [[[255, 170, 195], 'resist left']] : []),
         [(() => { const c = MAT_COLOR[dev.surfMat.find((m, i) => !dev.gr[i] && !dev.metal[i]) ?? M.SIO2] || [200, 210, 220]; return [c[0] * 0.55 + 115, c[1] * 0.55 + 115, c[2] * 0.55 + 115]; })(), 'substrate surface']];
     let y = geo.oy + fs * 0.3;
@@ -330,8 +330,8 @@ export function createDeviceView(canvas, { onProbe, onHover } = {}) {
     const x = Math.floor(w.x / dev.h), z = Math.floor(w.z / dev.h), c = z * dev.W + x;
     if (x < 0 || z < 0 || x >= dev.W || z >= dev.D) return null;
     const parts = [`(${(w.x / 1000).toFixed(2)}, ${(w.z / 1000).toFixed(2)}) µm`];
-    if (dev.elec[c] >= 0) parts.push(dev.electrodes[dev.elec[c]].name + (dev.topContact[c] ? ' on graphene' : ''));
-    else if (dev.gr[c]) parts.push('graphene');
+    if (dev.elec[c] >= 0) parts.push(dev.electrodes[dev.elec[c]].name + (dev.topContact[c] ? ' on ' + dev.chName : ''));
+    else if (dev.gr[c]) parts.push(dev.chName);
     const F = cellField();
     if (F) { const v = Number.isFinite(F.val[c]) ? F.val[c] : F.metalVal ? F.metalVal[c] : NaN; if (Number.isFinite(v)) parts.push(F.fmt(v)); }
     return parts.join(' · ');

@@ -1795,7 +1795,7 @@ and the modules). Until 2026-11-17 these were "plugins" with a tab each; that co
 - **Contributions:** tutorials (the T beside Modules; titled "JEOL 9500 · …"; videos in
   tutorial/videos/<id>.mp4) and dose targets (a button each in Analysis → "Use in JEOL 9500").
 - **Built in:** `source/modules.json` lists the modules bundled into the page (virtual module
-  `ebw:builtin-modules` in build.js; `--modules=a,b|none` overrides): jeol9500 and graphene-fet. Standard
+  `ebw:builtin-modules` in build.js; `--modules=a,b|none` overrides): jeol9500 and fet-2d. Standard
   and Pro ship the same page (Peter's option A), so the same modules.
 - **Module files:** `node build.js --module <id>` → `dist/modules/<id>.ebw-module.js`, one IIFE that
   calls `globalThis.EBLWorkbench.registerModule(def)`. Loaded at run time: Standard (file://): ⚙ Settings
@@ -1809,8 +1809,8 @@ and the modules). Until 2026-11-17 these were "plugins" with a tab each; that co
   per browser, Remove for loaded files.
 - **Trust:** a module runs with full access to the page; the dialog says so. Only load trusted files.
 - **jeol9500:** the JEOL JBX-9500FS (DTU Nanolab), kind machine, label "JEOL 9500".
-- **graphene-fet:** the Graphene FET transport lab, kind device, label "Graphene FET device"; one source
-  for two homes — the stand-alone `00 VSCODE\Graphene FET\Graphene FET.html` and the module (its own
+- **fet-2d:** the 2D FET transport lab, kind device, label "2D FET"; one source
+  for two homes — the stand-alone `00 VSCODE\2D FET\2D FET.html` and the module (its own
   build.js writes both and the module file). In the Workbench the app runs in a shadow root (no id or style
   clashes) and takes the device from Fab Studio through `host.fabSnapshot()` (the voxel grid itself, flow,
   recipe, version); a changed Fab flow is announced with ↻, not redone. Built in since 2026-11-17.
@@ -1819,5 +1819,11 @@ and the modules). Until 2026-11-17 these were "plugins" with a tab each; that co
   I/O) and ⚙. A project started or opened there is shown in Pattern Studio; a session is never saved on
   File I/O. The Pro badge sits under the name. "Exposure" is labelled "Exposure & Proximity Studio" (tab id
   unchanged).
-- **Gates:** G13 modules (38), G14 Graphene FET device (17), G15 File I/O tab (12); G5S, G7B, G7D, G8,
+- **2D FET (2026-11-17, ex Graphene FET / graphene-fet):** module id `fet-2d` (oldTabs keep sessions saved
+  under the old id). Three channel kinds, decided by the device reader, each with its own physics and
+  texts: graphene on a dielectric, hBN/graphene/hBN (size limit, thermal Dirac point, edge contacts), and
+  MoS₂ (n-type semiconductor: threshold, subthreshold swing, Schottky contacts ∝ n, log scale, voltage
+  source). Graphene together with MoS₂ is refused: "not yet capable of handling more complex systems".
+  The table of models is in modules/fet-2d/README.md.
+- **Gates:** G13 modules (38), G14 2D FET (18), G15 File I/O tab (12); G5S, G7B, G7D, G8,
   G9, G9B, G10B updated.

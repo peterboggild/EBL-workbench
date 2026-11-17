@@ -118,7 +118,7 @@ function applySession(s) {
   if (!s) return;
   try {
     editor.setSession(s.editor); psfTab.setSession(s.psf); exposureTab.setSession(s.exposure); fabTab.setSession(s.fab);
-    if (s.module) modules.select(s.module);
+    if (s.module) modules.select(modules.find(s.module) || s.module);   // find: also a module's earlier id
     if (s.tab) showTab(s.tab);
   } catch (e) { console.warn('session restore:', e); toast('Part of the saved session could not be restored (the layout and PSF are fine).'); }
 }
@@ -220,7 +220,7 @@ app.resists = resistsTab;
 const exposureTab = createExposureTab(app);
 app.exposure = exposureTab.client;
 const fabTab = createFabTab(app);
-app.fabSnapshot = (o) => fabTab.snapshot(o);   // for modules (Graphene FET device measures Fab Studio's device)
+app.fabSnapshot = (o) => fabTab.snapshot(o);   // for modules (2D FET measures Fab Studio's device)
 const fabAi = installFabAssistant(app, fabTab);   // ✦ a process written in words, at the top of the flow column
 // modules (machine-, device- and application-specific, DESIGN §12): the built-in ones, then any kept in
 // this browser, all in the Modules tab (a dropdown picks one). The Pro backend's modules/ folder is read

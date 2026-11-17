@@ -6,8 +6,9 @@ Modules tab, picked from its list. This version has two built in, so you need no
 
   JEOL 9500             plan a write on the JEOL JBX-9500FS at DTU Nanolab: write time, dose ranks,
                         the jobdeck and schedule
-  Graphene FET device   measure the graphene transistor made in Fab Studio: probes, gate sweeps, a
-                        finite-element transport model, hysteresis and gate breakdown
+  2D FET                measure the transistor made in Fab Studio, with a channel of graphene,
+                        hBN/graphene/hBN or MoS2: probes, gate sweeps, a finite-element transport
+                        model, hysteresis and gate breakdown
 
 Other modules, or newer versions of these, come as single files named <id>.ebw-module.js:
 

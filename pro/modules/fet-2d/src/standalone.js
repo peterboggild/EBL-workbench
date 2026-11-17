@@ -1,5 +1,5 @@
-// Graphene FET on its own page (Graphene FET.html): the shell in the document, the 16:9 stage fitted
-// to the window. The same app runs inside EBL Workbench as module graphene-fet (../module.js).
+// 2D FET on its own page (2D FET.html): the shell in the document, the 16:9 stage fitted
+// to the window. The same app runs inside EBL Workbench as module fet-2d (../module.js).
 
 import { SHELL_CSS, SHELL_HTML, fitStage } from './ui/shell.js';
 import { setRoot } from './ui/util.js';

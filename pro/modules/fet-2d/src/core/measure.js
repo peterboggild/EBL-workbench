@@ -112,7 +112,7 @@ export function createChipSession(dev, chip) {
   S.solveAt = (wiring) => {
     const nT = trapDensity(S.traps);
     const st = sheetState(dev, chip, field, S.Vg, nT, S.sheet);
-    fem.setSheet(st.sig);
+    fem.setSheet(st.sig, st.contactScale);
     const leak = S.bd.state === 'soft' && S.bd.node >= 0;
     if (leak) fem.addDiag(S.bd.node, S.bd.g);
     const fixedA = [], fixedB = [];
@@ -166,7 +166,7 @@ export function createChipSession(dev, chip) {
     const sheet = { n: new Float32Array(dev.N), sig: new Float32Array(dev.N) };
     const st = sheetState(dev, chip, field, Vg, nT, sheet);
     const keep = new Float64Array(fem.x);
-    fem.setSheet(st.sig);
+    fem.setSheet(st.sig, st.contactScale);
     if (gLeak > 0 && S.bd.node >= 0) fem.addDiag(S.bd.node, gLeak);
     const fixed = [];
     for (const i of wiring.S.nodes) fixed.push([i, 1]);

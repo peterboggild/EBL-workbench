@@ -1,4 +1,4 @@
-// The page of Graphene FET as one string each for the style and the markup, so the same app can be
+// The page of 2D FET as one string each for the style and the markup, so the same app can be
 // mounted on its own page (standalone.js) or inside a shadow root in EBL Workbench's Modules tab (module.js).
 // Every size is in var(--r), the stage's unit, which fit() sets from the space the stage gets.
 
@@ -150,7 +150,7 @@ export const SHELL_CSS = `
 
 export const SHELL_HTML = `<div id="stageWrap"><div id="stage">
   <div class="appbar">
-    <div class="brand" id="brand" title="About Graphene FET">Graphene FET <small>transport lab</small></div>
+    <div class="brand" id="brand" title="About 2D FET">2D FET <small>transport lab</small></div>
     <div class="file" id="fileName">no device loaded</div>
     <div class="sp"></div>
     <button class="btn" id="btnFromFab" hidden title="Take the device from Fab Studio's current process flow (its own voxel grid)">⬇ From Fab Studio</button>
@@ -182,7 +182,7 @@ export const SHELL_HTML = `<div id="stageWrap"><div id="stage">
         <div id="wireNote"></div>
         <div class="sep"></div>
         <div class="two">
-          <div><div class="label">Source <span class="q" data-tip="<b>Current source</b>: drive a fixed current between S and D and measure the voltage (usual for four-probe work; 10–100 nA keeps the bias small). <b>Voltage source</b>: hold V_SD fixed and measure the current.<br><br><b>Compliance</b> is the limit the instrument will not exceed (the voltage in current mode, the current in voltage mode). When it is reached the reading is clipped and flagged.">?</span></div>
+          <div><div class="label">Source <span class="q" data-tip="<b>Current source</b>: drive a fixed current between S and D and measure the voltage (usual for graphene and four-probe work; 10–100 nA keeps the bias small). <b>Voltage source</b>: hold V_SD fixed and measure the current — the way a transistor is measured, and the only sensible way for MoS₂, whose resistance changes by many decades (a current source would run into its compliance when the channel is off).<br><br><b>Compliance</b> is the limit the instrument will not exceed (the voltage in current mode, the current in voltage mode). When it is reached the reading is clipped and flagged.">?</span></div>
             <select class="field" id="biasMode"><option value="I">Current source I</option><option value="V">Voltage source V</option></select></div>
           <div><div class="label" id="biasLabel">Current (nA)</div><input class="field" id="biasVal" type="number" step="any" value="100"></div>
           <div><div class="label" id="compLabel">Compliance (V)</div><input class="field" id="compVal" type="number" step="any" value="2"></div>
@@ -222,11 +222,11 @@ export const SHELL_HTML = `<div id="stageWrap"><div id="stage">
         <div class="vhead">
           <span class="title">Device</span>
           <div class="seg" id="viewSeg">
-            <button data-v="top" class="on" title="Seen from above: graphene, electrodes, probes">Top view</button>
+            <button data-v="top" class="on" title="Seen from above: the channel, electrodes, probes">Top view</button>
             <button data-v="3d" title="The rebuilt device in 3D (drag to rotate)">3D</button>
-            <button data-v="phi" title="FEM: electric potential in the graphene and the metal">Potential</button>
-            <button data-v="j" title="FEM: current density in the graphene">Current</button>
-            <button data-v="n" title="Carrier density in the graphene (model)">Carriers</button>
+            <button data-v="phi" title="FEM: electric potential in the channel and the metal">Potential</button>
+            <button data-v="j" title="FEM: current density in the channel">Current</button>
+            <button data-v="n" title="Carrier density in the channel (model)">Carriers</button>
           </div>
           <label class="row hint" title="Show the finite-element mesh: one square element per voxel column" style="gap:calc(.25*var(--r));"><input type="checkbox" id="showMesh"> mesh</label>
           <span class="grow"></span>
@@ -245,9 +245,11 @@ export const SHELL_HTML = `<div id="stageWrap"><div id="stage">
               <option value="G4">Conductance, 4-probe: I / V₁₂</option>
               <option value="R4">Resistance, 4-probe: V₁₂ / I</option>
               <option value="S2">Sheet conductance σ = G·L/W, 2-probe</option>
+              <option value="ID">Current I (at fixed V_SD)</option>
               <option value="IG">Gate leakage current |I_G|</option>
             </select>
             <select class="field" id="unitSel" style="width:auto;" title="Units of conductance"><option value="uS">µS</option><option value="g0">4e²/h</option></select>
+            <label class="row hint" title="Logarithmic vertical axis: needed to see a transistor switch off (subthreshold swing, on/off ratio)" style="gap:calc(.2*var(--r));flex:none;"><input type="checkbox" id="tcLog"> log</label>
             <span class="grow"></span>
             <div class="legendrow" title="Solid: sweeping in the direction Start → Stop. Dashed: sweeping back."><span class="lg"><i></i>fwd</span><span class="lg"><i class="dash"></i>back</span></div>
             <button class="btn small" id="btnClearPlot" style="flex:none;" title="Clear the graph: removes all runs (export them first if you want to keep them). The chip itself is not reset: its trapped charge stays.">Clear</button>
@@ -255,7 +257,7 @@ export const SHELL_HTML = `<div id="stageWrap"><div id="stage">
           <div class="vbody" id="tcBody"><canvas id="tcCanvas"></canvas><div class="vmsg" id="tcMsg">No measurement yet.</div></div>
         </div>
         <div class="panel viewpanel">
-          <div class="vhead"><span class="title">Bands and Fermi level</span><span class="q" data-tip="<b>Left:</b> the Dirac cone of graphene, E = ±ħv_F|k|, filled with electrons up to the Fermi level E_F (shaded). The grey band around E = 0 is the spread of the charge puddles.<br><br><b>Right:</b> E_F against the gate voltage, as the run goes. E_F = 0 (the Dirac point) is where the conductance is lowest. The dashed curve is ideal, undoped graphene without traps: the measured curve is shifted by the residual doping and, between the forward and backward sweeps, by the trapped charge.<br><br>These are model quantities, not measured ones.">?</span><span class="grow"></span><span class="hint" id="bandInfo"></span></div>
+          <div class="vhead"><span class="title">Bands and Fermi level</span><span class="q" id="bandTip" data-tip="<b>Left:</b> the Dirac cone of graphene, E = ±ħv_F|k|, filled with electrons up to the Fermi level E_F (shaded). The grey band around E = 0 is the spread of the charge puddles.<br><br><b>Right:</b> E_F against the gate voltage, as the run goes. E_F = 0 (the Dirac point) is where the conductance is lowest. The dashed curve is ideal, undoped graphene without traps: the measured curve is shifted by the residual doping and, between the forward and backward sweeps, by the trapped charge.<br><br>These are model quantities, not measured ones.">?</span><span class="grow"></span><span class="hint" id="bandInfo"></span></div>
           <div class="vbody" id="bandBody"><canvas id="bandCanvas"></canvas><div class="vmsg" id="bandMsg" hidden>Hidden in this session (Settings).</div></div>
         </div>
       </div>
@@ -265,7 +267,7 @@ export const SHELL_HTML = `<div id="stageWrap"><div id="stage">
     <div class="col phys" id="physCol">
       <div class="colhead">Physics</div>
       <div class="card"><h3>Live readout <span class="q" data-tip="The last reading. Black: what the instruments measure. <span style='color:#c4b5fd'>Purple</span>: model quantities that no instrument shows directly (the carrier density and Fermi level in the middle of the channel).">?</span></h3><div class="readout" id="readout"></div></div>
-      <div class="card"><h3>The device <span class="q" data-tip="Read off the rebuilt device. L/W is the number of squares of graphene between the S and D electrodes, found by the same finite-element model with perfect contacts: for any shape, R_channel = R_□ · L/W.">?</span></h3><div class="readout" id="devInfo"></div></div>
+      <div class="card"><h3>The device <span class="q" data-tip="Read off the rebuilt device. L/W is the number of squares of the channel between the S and D electrodes, found by the same finite-element model with perfect contacts: for any shape, R_channel = R_□ · L/W.">?</span></h3><div class="readout" id="devInfo"></div></div>
       <div class="card" id="modelCard"></div>
       <div class="card" id="hiddenCard"></div>
       <div class="card" id="helperCard"></div>

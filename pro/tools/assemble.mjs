@@ -78,7 +78,7 @@ Results are the same as in the HTML version.
 
 Nothing is installed and nothing leaves the computer: the backend listens on 127.0.0.1 only.
 Projects are saved and opened in the File I/O tab (Save / Save as... go to the downloads folder).
-Modules (for one machine or one kind of device: JEOL 9500 and Graphene FET device are built in) are in
+Modules (for one machine or one kind of device: JEOL 9500 and 2D FET are built in) are in
 the Modules tab; more go in the modules folder, see modules/README.txt.
 Included: Node.js ${ver} (app/node, MIT licence, LICENSE beside it) to run the backend.
 Check the package on this computer: app/node/node${plat === 'win' ? '.exe' : ''} app/tools/smoke.mjs

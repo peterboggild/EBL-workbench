@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { launch } from '../../../test/cdp.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const page = pathToFileURL(path.join(here, '..', '..', '..', '..', '..', 'Graphene FET', 'Graphene FET.html')).href;
+const page = pathToFileURL(path.join(here, '..', '..', '..', '..', '..', '2D FET', '2D FET.html')).href;
 let pass = 0, fail = 0;
 const check = (name, ok, info = '') => { if (ok) pass++; else fail++; console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${name}${info ? '  — ' + info : ''}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -98,9 +98,39 @@ try {
   check('… and rebuilding gives an intact chip', await p.eval(`window.__gfet.app.S.bd.state === 'intact'`));
   await p.eval(`document.getElementById("physCol").scrollTop = 1e5`); await sleep(100);
   await p.screenshot(path.join(os.tmpdir(), 'gfet-browser.png'));
+
+  // ---- the other channel materials: the interface follows the device
+  const G = 'window.__fet2d', txt = (id) => p.eval(`document.getElementById('${id}').textContent`);
+  const loadEx = async (k) => { await p.eval(`(() => { const s = document.getElementById('exampleSel'); s.value = '${k}'; s.onchange(); })()`); for (let i = 0; i < 60; i++) { await sleep(150); if (await p.eval(`${G}.app.recipeName === ${G}.app.recipeName && document.getElementById('busy').hidden && !!${G}.app.dev`)) break; } await sleep(400); };
+  const sweep = async () => { await p.eval(`${G}.autoWire(); document.getElementById('swStep').value = 1; document.getElementById('swN').value = 1; document.getElementById('swHold').value = 0; document.getElementById('speed').value = '0'; document.getElementById('swStep').dispatchEvent(new Event('input')); ${G}.startRun()`); for (let k = 0; k < 240 && await p.eval(`!!${G}.app.job`); k++) await sleep(250); };
+  await loadEx('mos2');
+  check('MoS₂ example: recognised as MoS₂, a monolayer', await p.eval(`${G}.app.dev.kind === 'tmd' && ${G}.app.dev.ok && ${G}.app.chip.kind === 'tmd'`) && /MoS₂.*monolayer.*n-type semiconductor/.test(await txt('checks')));
+  check('… a transistor is measured with a voltage source, on a log scale', await p.eval(`document.getElementById('biasMode').value === 'V' && document.getElementById('tcLog').checked && document.getElementById('qtySel').value === 'ID'`));
+  check('… the model text is the semiconductor\'s (gap, threshold, subthreshold swing, Schottky contacts)', /semiconductor/.test(await txt('modelCard')) && /subthreshold swing/.test(await txt('modelCard')) && /Schottky/.test(await txt('modelCard')) && !/Dirac cone/.test(await txt('modelCard')));
+  await sweep();
+  const mos = JSON.parse(await p.eval(`(() => { const r = ${G}.app.runs[0], I = r.pts.map((q) => Math.abs(q.I)); return JSON.stringify({ n: r.pts.length, on: Math.max(...I), off: Math.min(...I) }); })()`));
+  check('… a gate sweep switches it by more than 10⁴', mos.n > 50 && mos.on / Math.max(mos.off, 5e-12) > 1e4, JSON.stringify(mos));
+  check('… the analysis gives threshold, subthreshold swing and on/off ratio', /V_th sweeping up/.test(await txt('helperCard')) && /Subthreshold swing/.test(await txt('helperCard')) && /On\/off ratio/.test(await txt('helperCard')) && !/V_D/.test(await txt('helperCard')), (await txt('helperCard')).slice(0, 160));
+  check('… the readout names electrons and E_F − E_c', /E_F − E_c/.test(await txt('readout')));
+  await p.eval(`(() => { ${G}.app.revealed = true; document.getElementById('btnReveal')?.click(); })()`); await sleep(150);
+  check('… the chip card lists donors, interface traps and the contact at 5·10¹² cm⁻²', /Donors/.test(await txt('hiddenCard')) && /Interface traps/.test(await txt('hiddenCard')) && /R.*W ≈/.test(await txt('hiddenCard')) && /right for MoS₂/.test(await txt('hiddenCard')));
+  await p.screenshot(path.join(os.tmpdir(), 'fet2d-mos2.png'));
+
+  await loadEx('bn');
+  check('hBN/graphene/hBN example: graphene between hBN, edge contacts', await p.eval(`${G}.app.dev.kind === 'graphene' && ${G}.app.dev.ok && ${G}.app.fab.sub === 'encapsulated' && ${G}.app.dev.electrodes.every((e) => e.edgeUm > 0)`) && /between hBN/.test(await txt('checks')));
+  check('… back to a current source and a linear scale', await p.eval(`document.getElementById('biasMode').value === 'I' && !document.getElementById('tcLog').checked && document.getElementById('qtySel').value === 'G2'`));
+  check('… the model text is graphene\'s, with the size limit and edge contacts', /Dirac cone/.test(await txt('modelCard')) && /Size limit/.test(await txt('modelCard')) && /edge contact/.test(await txt('modelCard')) && /thermal/.test(await txt('modelCard')));
+  await sweep();
+  const vD = await p.eval(`(() => { const r = ${G}.app.runs[0]; return r.pts.reduce((a, b) => (b.Vsd / b.I > a.Vsd / a.I ? b : a)).Vg; })()`);
+  check('… a sweep finds the Dirac point near 0 V, and the analysis reports it', Math.abs(vD) <= 3 && /V_D sweeping up/.test(await txt('helperCard')), `${vD} V`);
+
+  // graphene with MoS₂ on top: refused, and said why
+  await p.eval(`(() => { const r = JSON.parse(JSON.stringify(${G}.app.recipe)); r.steps.splice(2, 0, { type: 'transfer_2d', params: { material: 'MOS2', flakeSize: 1000, layerThick: 1 } }); ${G}.loadRecipe(r, 'hybrid.json'); })()`);
+  for (let i = 0; i < 60; i++) { await sleep(150); if (await p.eval(`${G}.app.recipeName === 'hybrid.json'`)) break; } await sleep(300);
+  check('graphene with MoS₂: the app says the calculations cannot yet handle it, and measures nothing', await p.eval(`${G}.app.dev.kind === 'hybrid' && !${G}.app.dev.ok && !${G}.app.S`) && /not yet capable of handling more complex systems/.test(await txt('checks')) && await p.eval(`document.getElementById('btnRun').disabled`));
 } finally {
   check('no console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await p.close();
 }
-console.log(`\nGraphene FET browser: ${pass} passed, ${fail} failed — ${fail ? 'FAILURES' : 'ALL CLEAR'}`);
+console.log(`\n2D FET browser: ${pass} passed, ${fail} failed — ${fail ? 'FAILURES' : 'ALL CLEAR'}`);
 process.exit(fail ? 1 : 0);
