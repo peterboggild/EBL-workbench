@@ -104,6 +104,9 @@
   .list .item.on { background:#e8efff; }
   .list .item .grow { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .list .item .meta { font-size:11px; color:#888; white-space:nowrap; }
+  .list .item .lock { border:0; background:none; padding:0 1px; cursor:pointer; font-size:13px; line-height:1; opacity:.3; filter:grayscale(1); }
+  .list .item .lock:hover { opacity:.7; }
+  .list .item .lock.on { opacity:1; filter:none; }
   .list input[type=color] { width:22px; height:22px; padding:0; border:1px solid #ccc; border-radius:4px; background:none; cursor:pointer; }
   .list input.name { border:1px solid transparent; background:transparent; padding:1px 4px; border-radius:4px; width:100%; }
   .list input.name:focus { border-color:#ccc; background:#fff; }
@@ -362,7 +365,7 @@
       </div>
 
       <div class="panel">
-        <div class="section-title">Layers <span class="q" data-tip="<b>Layers</b> — GDS layer/datatype pairs (L/D).<br><br>New shapes go on the <b>active</b> layer (the radio button). Untick a layer to hide it. Layers marked as <i>marker</i> are drawn but will not be exposed in the Exposure tab. The <i>High-resolution PEC zones</i> layer is not exposed either: rectangles drawn on it mark areas the Exposure tab can correct in full (Correct: high-resolution parts).">?</span></div>
+        <div class="section-title">Layers <span class="q" data-tip="<b>Layers</b> — GDS layer/datatype pairs (L/D).<br><br>New shapes go on the <b>active</b> layer (the radio button). Untick a layer to hide it. Layers marked as <i>marker</i> are drawn but will not be exposed in the Exposure tab. The <i>High-resolution PEC zones</i> layer is not exposed either: rectangles drawn on it mark areas the Exposure tab can correct in full (Correct: high-resolution parts).<br><br>The <b>padlock</b> locks a layer: its shapes stay visible (and are still exposed) but cannot be selected, moved, changed, drawn on or removed by Delete all, so a finished layer is safe while you work on another. A selected shape keeps its layer's colour; the selection is the blue outline and the handles.">?</span></div>
         <div class="list" id="layerList"></div>
         <div class="two" id="layerBeam" style="margin-top:8px;">
           <div>

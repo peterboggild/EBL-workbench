@@ -83,6 +83,9 @@ export function createLayoutEditor(app) {
   const refs = () => cellObj().refs;
   const layerOf = (key) => lib().layers.find((l) => l.key === key);
   const layerVisible = (key) => { const l = layerOf(key); return !l || l.visible; };
+  // a locked layer (the padlock in the layer list) is drawn but cannot be picked, selected, changed or drawn on
+  const layerPickable = (key) => { const l = layerOf(key); return !l || (l.visible && !l.locked); };
+  const lockedForDrawing = (key) => { const l = layerOf(key); if (!l?.locked) return false; toast(`Layer <b>${esc(l.name)}</b> is locked. Click its padlock in the layer list to draw on it.`, 3500); return true; };
   const layerColor = (key) => (layerOf(key)?.color) || '#666';
   // device areas and high-resolution PEC zones: not exposed, drawn dashed, picked after the patterns
   const isDeviceLayer = (key) => { const p = layerOf(key)?.purpose; return p === 'device' || p === 'hres'; };
@@ -254,7 +257,7 @@ export function createLayoutEditor(app) {
   function hitEdge(w, device = null) {             // device: null = any, false = not device areas, true = only them
     const t = tolW(), sh = shapesNear(w, t);
     for (let i = 0; i < sh.length; i++) {
-      if (!layerVisible(sh[i].layer)) continue;
+      if (!layerPickable(sh[i].layer)) continue;
       if (device !== null && isDeviceLayer(sh[i].layer) !== device) continue;
       if (Math.abs(signedDistance(sh[i], w.x, w.y)) <= t) return sh[i];
     }
@@ -266,10 +269,10 @@ export function createLayoutEditor(app) {
     const out = [], seen = new Set(), push = (h) => { const id = h.type === 'shape' ? h.s.id : h.ref.id; if (!seen.has(id)) { seen.add(id); out.push(h); } };
     const sh = shapesNear(w, 0);
     const e = hitEdge(w, false); if (e) push({ type: 'shape', s: e });
-    for (let i = 0; i < sh.length; i++) if (layerVisible(sh[i].layer) && !isDeviceLayer(sh[i].layer) && inside(sh[i], w.x, w.y)) push({ type: 'shape', s: sh[i] });
+    for (let i = 0; i < sh.length; i++) if (layerPickable(sh[i].layer) && !isDeviceLayer(sh[i].layer) && inside(sh[i], w.x, w.y)) push({ type: 'shape', s: sh[i] });
     const h = hitRef(lib(), ed.cell, w.x, w.y, tolW(), ed.bboxCache); if (h) push({ type: 'ref', ref: h.ref });
     const de = hitEdge(w, true); if (de) push({ type: 'shape', s: de });
-    for (let i = 0; i < sh.length; i++) if (layerVisible(sh[i].layer) && isDeviceLayer(sh[i].layer) && inside(sh[i], w.x, w.y)) push({ type: 'shape', s: sh[i] });
+    for (let i = 0; i < sh.length; i++) if (layerPickable(sh[i].layer) && isDeviceLayer(sh[i].layer) && inside(sh[i], w.x, w.y)) push({ type: 'shape', s: sh[i] });
     return out;
   }
   // what a click picks; device areas come last, so a device area drawn over a pattern never
@@ -280,12 +283,12 @@ export function createLayoutEditor(app) {
     // inside: exposed shapes, then instances/arrays, then device areas (which are drawn over the
     // pattern and would otherwise hide what lies under them; their outline still picks them)
     const sh = shapesNear(w, 0);
-    for (let i = 0; i < sh.length; i++) if (layerVisible(sh[i].layer) && !isDeviceLayer(sh[i].layer) && inside(sh[i], w.x, w.y)) return { type: 'shape', s: sh[i] };
+    for (let i = 0; i < sh.length; i++) if (layerPickable(sh[i].layer) && !isDeviceLayer(sh[i].layer) && inside(sh[i], w.x, w.y)) return { type: 'shape', s: sh[i] };
     const h = hitRef(lib(), ed.cell, w.x, w.y, tolW(), ed.bboxCache);
     if (h) return { type: 'ref', ref: h.ref };
     const de = hitEdge(w, true);
     if (de) return { type: 'shape', s: de };
-    for (let i = 0; i < sh.length; i++) if (layerVisible(sh[i].layer) && isDeviceLayer(sh[i].layer) && inside(sh[i], w.x, w.y)) return { type: 'shape', s: sh[i] };
+    for (let i = 0; i < sh.length; i++) if (layerPickable(sh[i].layer) && isDeviceLayer(sh[i].layer) && inside(sh[i], w.x, w.y)) return { type: 'shape', s: sh[i] };
     return null;
   }
 
@@ -513,7 +516,7 @@ export function createLayoutEditor(app) {
     const batches = new Map(), tiny = 1.5 * u, color = new Map(), dev = layerPurposeIs('device');
     for (const i of idxList) {
       const s = ix.shapes[i], sel = withSel && ed.selection.has(s.id);
-      const key = sel ? '|sel' : s.layer + (s.groupId ? '|g' : '');
+      const key = (sel ? '|sel|' : '') + s.layer + (!sel && s.groupId ? '|g' : '');
       let b = batches.get(key);
       if (!b) {
         if (!color.has(s.layer)) color.set(s.layer, layerColor(s.layer));
@@ -525,7 +528,7 @@ export function createLayoutEditor(app) {
     }
     const order = [...batches.values()].sort((a, d) => a.sel - d.sel);   // the selection on top
     for (const b of order) {
-      c.fillStyle = b.sel ? 'rgba(0,110,255,0.22)' : b.col; c.globalAlpha = b.sel ? 1 : b.dev ? 0.07 : 0.32; c.fill(b.p); c.globalAlpha = 1;
+      c.fillStyle = b.col; c.globalAlpha = b.sel ? 0.5 : b.dev ? 0.07 : 0.32; c.fill(b.p); c.globalAlpha = 1;
       c.lineWidth = (b.sel ? 2 : b.dev ? 1.5 : 1) * u; c.strokeStyle = b.sel ? '#06f' : b.grp ? '#3a7a1f' : b.col;
       c.setLineDash(b.dev ? [8 * u, 4 * u] : b.grp ? [6 * u, 3 * u] : []); c.stroke(b.p); c.setLineDash([]);
       if (b.nd) { c.fillStyle = b.sel ? '#06f' : b.grp ? '#3a7a1f' : b.col; c.fill(b.dots); }      // sub-pixel shapes, as their outline would show
@@ -662,7 +665,7 @@ export function createLayoutEditor(app) {
       } else { p = new Path2D(); addShapePath(p, s, dx, dy); }
       const sel = ed.selection.has(s.id), col = layerColor(s.layer), dev = isDeviceLayer(s.layer);
       const fused = s.groupId && !isBody(s.groupId);         // fused by the user (dashed green); a body ('gb') looks like any shape
-      ctx.fillStyle = sel ? 'rgba(0,110,255,0.22)' : col; ctx.globalAlpha = sel ? 1 : dev ? 0.07 : 0.32; ctx.fill(p, 'nonzero');
+      ctx.fillStyle = col; ctx.globalAlpha = sel ? (dev ? 0.18 : 0.5) : dev ? 0.07 : 0.32; ctx.fill(p, 'nonzero');
       ctx.globalAlpha = 1;
       ctx.lineWidth = (sel ? 2 : dev ? 1.5 : 1) * ed.s;
       ctx.strokeStyle = sel ? '#06f' : fused ? '#3a7a1f' : col;
@@ -776,7 +779,7 @@ export function createLayoutEditor(app) {
     }
     // device areas: name and size, in gold
     if (ed.cell === lib().top) for (const a of deviceAreas(lib())) {
-      if (!layerVisible(a.shape.layer)) continue;
+      if (!layerPickable(a.shape.layer)) continue;
       const sb = screenBBox(a.bb);
       if (sb.x2 < 0 || sb.y2 < 0 || sb.x1 > ed.W || sb.y1 > ed.H) continue;
       const txt = `${a.name} · ${umTxt(a.w, 1)} × ${umTxt(a.h, 1)} µm`;
@@ -928,6 +931,7 @@ export function createLayoutEditor(app) {
     $('layerList').innerHTML = L.layers.map((l, i) => `<div class="item" data-i="${i}">`
       + `<input type="radio" name="activeLayer" ${l.key === ed.activeLayer ? 'checked' : ''} title="active layer for new shapes">`
       + `<input type="checkbox" class="vis" ${l.visible ? 'checked' : ''} title="visible">`
+      + `<button type="button" class="lock${l.locked ? ' on' : ''}" title="${l.locked ? 'Locked: its shapes cannot be selected, changed or drawn on. Click to unlock' : 'Lock this layer: its shapes stay visible but cannot be selected, changed or drawn on'}">${l.locked ? '🔒' : '🔓'}</button>`
       + `<input type="color" value="${esc(l.color)}">`
       + `<span class="grow"><input class="name" value="${esc(l.name)}"></span>`
       + `<input class="key" value="${esc(l.key)}" title="GDS layer/datatype">`
@@ -956,8 +960,9 @@ export function createLayoutEditor(app) {
   function deleteAll() {
     const c = cellObj();
     if (!c.shapes.length && !c.refs.length) return;
-    if (!confirm(`Delete everything in cell ${ed.cell}?`)) return;
-    pushUndo(); c.shapes = []; c.refs = []; ed.selection.clear(); changed('all deleted');
+    const kept = c.shapes.filter((sh) => layerOf(sh.layer)?.locked);      // shapes on locked layers stay
+    if (!confirm(`Delete everything in cell ${ed.cell}?${kept.length ? ` (${kept.length} shape${kept.length > 1 ? 's' : ''} on locked layers will be kept.)` : ''}`)) return;
+    pushUndo(); c.shapes = kept; c.refs = []; ed.selection.clear(); changed('all deleted');
   }
   function duplicateSelection() {
     const sel = selectedShapes(), rs = selectedRefs();
@@ -1119,7 +1124,7 @@ export function createLayoutEditor(app) {
       }
       return n;
     };
-    for (const sh of shapes()) if (layerVisible(sh.layer) && outlineWorld(sh, 2 * ed.s).some(([x, y]) => inP(x, y))) groupMembers(sh).forEach((t) => ed.selection.add(t.id));
+    for (const sh of shapes()) if (layerPickable(sh.layer) && outlineWorld(sh, 2 * ed.s).some(([x, y]) => inP(x, y))) groupMembers(sh).forEach((t) => ed.selection.add(t.id));
     for (const r of refs()) {
       const b = refBBox(lib(), r, ed.bboxCache);
       if (b && [[b.x1, b.y1], [b.x2, b.y1], [b.x2, b.y2], [b.x1, b.y2], [(b.x1 + b.x2) / 2, (b.y1 + b.y2) / 2]].some(([x, y]) => inP(x, y))) ed.selection.add(r.id);
@@ -1604,6 +1609,7 @@ export function createLayoutEditor(app) {
 
   function startDraw(down, kind) {
     const dose = ed.nominalDose, L = ed.activeLayer;
+    if (kind !== 'device' && lockedForDrawing(L)) return;
     if (kind === 'shape') {
       const type = shapeTool().type;
       if (ed.fixed) {                                        // stamp: the shape fills a W × L box whose top-left is at the pointer
@@ -1682,7 +1688,7 @@ export function createLayoutEditor(app) {
     if (box.x2 - box.x1 < 1e-9 && box.y2 - box.y1 < 1e-9) return;
     if (!additive) ed.selection.clear();
     const hit = (bb) => bb && bb.x2 >= box.x1 && bb.x1 <= box.x2 && bb.y2 >= box.y1 && bb.y1 <= box.y2;
-    for (const s of shapes()) if (layerVisible(s.layer) && hit(bboxWorld(s))) groupMembers(s).forEach((t) => ed.selection.add(t.id));
+    for (const s of shapes()) if (layerPickable(s.layer) && hit(bboxWorld(s))) groupMembers(s).forEach((t) => ed.selection.add(t.id));
     for (const r of refs()) if (hit(refBBox(lib(), r, ed.bboxCache))) ed.selection.add(r.id);
     updateSelectionUI();
   }
@@ -1762,6 +1768,7 @@ export function createLayoutEditor(app) {
       items = [
         {
           label: 'Rectangle here…', fn: () => {
+            if (lockedForDrawing(ed.activeLayer)) return;
             pushUndo();
             const r = roundToDbu(makeRect(snapV(w.x), snapV(w.y), (ed.fixedW * 1000) / 2, (ed.fixedL * 1000) / 2, ed.nominalDose, ed.activeLayer));
             shapes().push(r); ed.selection = new Set([r.id]); changed('rectangle added'); openGeomDialog(r);
@@ -2006,7 +2013,7 @@ export function createLayoutEditor(app) {
         ed.draft = null;
         changed('polygon');
       } else {
-        if (!ed.pendingPoly) ed.pendingPoly = { pts: [] };
+        if (!ed.pendingPoly) { if (lockedForDrawing(ed.activeLayer)) return; ed.pendingPoly = { pts: [] }; }
         const p = snapPt(d.down);
         const pp = ed.pendingPoly.pts;
         if (pp.length >= 3 && Math.hypot(p.x - pp[0].x, p.y - pp[0].y) < tolW()) closePendingPoly();
@@ -2076,7 +2083,7 @@ export function createLayoutEditor(app) {
     const mod = ev.ctrlKey || ev.metaKey, k = ev.key.toLowerCase();
     if (mod && k === 'z') { ev.preventDefault(); ev.shiftKey ? doRedo() : doUndo(); return; }
     if (mod && k === 'y') { ev.preventDefault(); doRedo(); return; }
-    if (mod && k === 'a') { ev.preventDefault(); ed.selection = new Set([...shapes().filter((s) => layerVisible(s.layer)).map((s) => s.id), ...refs().map((r) => r.id)]); updateSelectionUI(); scheduleRender(); return; }
+    if (mod && k === 'a') { ev.preventDefault(); ed.selection = new Set([...shapes().filter((s) => layerPickable(s.layer)).map((s) => s.id), ...refs().map((r) => r.id)]); updateSelectionUI(); scheduleRender(); return; }
     if (mod && k === 'd') { ev.preventDefault(); duplicateSelection(); return; }
     if (mod && k === 'c') { ev.preventDefault(); copySelection(false); return; }
     if (mod && k === 'x') { ev.preventDefault(); copySelection(true); return; }
@@ -2198,6 +2205,13 @@ export function createLayoutEditor(app) {
 
   // layers panel
   const layerList = $('layerList');
+  layerList.addEventListener('click', (e) => {
+    const b = e.target.closest('.lock'); if (!b) return;
+    const l = lib().layers[+b.closest('.item').dataset.i];
+    l.locked = !l.locked;
+    if (l.locked) { for (const sh of shapes()) if (sh.layer === l.key) ed.selection.delete(sh.id); }
+    updateLayerList(); updateSelectionUI(); changed(l.locked ? 'layer locked' : 'layer unlocked');
+  });
   layerList.addEventListener('change', (e) => {
     const it = e.target.closest('.item'); if (!it) return;
     const l = lib().layers[+it.dataset.i];
