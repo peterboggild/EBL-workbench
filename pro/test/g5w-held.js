@@ -2,6 +2,7 @@
 // a control point at the dose floor that still gets too much (or at the cap and still too little)
 // cannot be helped by its own dose — overlapping objects, shapes stacked on several exposed layers.
 // The solve's error cannot fall below theirs, so they are counted apart and the rest reported alone.
+// (The core is tested on the layout as drawn; the page heals overlaps first, see the browser part.)
 
 import { check, section, summary, pageUrl } from './lib.js';
 import { makeLibrary } from '../src/core/geom/library.js';
@@ -63,9 +64,9 @@ else {
     await page.goto(pageUrl('?fresh=1'));
     const done = await run(stacked, 'g5w-stacked.ebw.json');
     const tab = await txt('exFrTable');
-    const m = /Held at the dose limit\s*([\d,.\s]+?)\s*control point/.exec(tab);
-    check('stacked: a "Held at the dose limit" row with the count from the solve', done && !!m && +m[1].replace(/[^\d]/g, '') === S.held.count, tab.slice(0, 400));
-    check('…naming the place and the others\' worst', /at \(-?\d+\.\d{3}, -?\d+\.\d{3}\) µm/.test(tab) && /other control points are within/.test(tab));
+    // since 2026-11-17 the page heals overlaps before the correction (core/geom/heal.js: the largest dose wins),
+    // so the two overlapping pads are no longer an unsolvable case there: no held points, no such row
+    check('stacked pads in the page: the overlap is healed first, so nothing is held at the dose limit', done && !/Held at the dose limit/.test(tab), tab.slice(0, 300));
     const done2 = await run(clean, 'g5w-clean.ebw.json');
     check('clean pad: no such row', done2 && !/Held at the dose limit/.test(await txt('exFrTable')), (await txt('exFrTable')).slice(0, 200));
     check('no console errors', page.consoleErrors.length === 0, page.consoleErrors.join(' | ').slice(0, 300));

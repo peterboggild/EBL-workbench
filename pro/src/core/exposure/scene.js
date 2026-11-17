@@ -10,10 +10,14 @@ import { transformShape, signedDistance, outlineWorld, bboxWorld, area } from '.
 import { unionPolygons, orientCCW } from '../geom/clip.js';
 import { isPackedCell, valAt, shapeAt, packedBBox } from '../geom/pack.js';
 
+// lib.onlyLayer (a layer key): only that layer is exposed — one lithography step of a process that
+// writes the layers of the layout one after the other (Fab Studio's Expose step, onlyLayerOf below)
 export const exposedLayer = (lib) => {
+  if (lib.onlyLayer) { const only = lib.onlyLayer; return (key) => key === only; }
   const off = new Set(lib.layers.filter((l) => !isExposedPurpose(l.purpose)).map((l) => l.key));
   return (key) => !off.has(key);
 };
+export const onlyLayerOf = (lib, layer) => (layer ? { ...lib, onlyLayer: layer } : lib);
 
 // Placement parameters of a similarity transform (rotation, uniform scale, optional mirror).
 export function placementOf(T) {

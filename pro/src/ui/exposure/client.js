@@ -4,6 +4,7 @@
 // In the DSW build a request goes to the native core when the core lists its type, and to the
 // worker otherwise. The HTML build only ever has the worker.
 
+import { healOverlaps } from '../../core/geom/heal.js';
 import { nativeCore } from '../native.js';
 import { packLibrary } from '../../core/geom/pack.js';
 import { localBackend, localFracture } from '../local.js';
@@ -87,7 +88,7 @@ function withCorrectionWorker(maps, delegate) {
         if (!L) return pecClient().request(type, payload, onProgress);
         const ctl = (abort = new AbortController());
         const opts = { ...(payload && payload.opts), maxPoints: L.maxPoints, desktop: true };
-        return localFracture({ project: { library: packLibrary(project.library).packed, psf: project.psf }, opts }, onProgress, ctl.signal)
+        return localFracture({ project: { library: packLibrary(healOverlaps(project.library)).packed, psf: project.psf }, opts }, onProgress, ctl.signal)
           .catch((e) => { throw ctl.signal.aborted ? new Error('Cancelled') : e; })
           .finally(() => { if (abort === ctl) abort = null; });
       });

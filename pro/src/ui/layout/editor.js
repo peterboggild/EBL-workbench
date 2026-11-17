@@ -541,6 +541,7 @@ export function createLayoutEditor(app) {
   // Missing tiles are rendered nearest the centre first, within FRAME_MS per frame; while the
   // wheel or a pan is active none are rendered and the previous frame, rescaled, stands in.
   const TILE = 256, TILE_FROM = 20000, FRAME_MS = 30, TILE_BYTES = 256e6;
+  const fillBuf = {};   // offscreen canvases for the shape fills (see render)
   const tiles = { map: new Map(), gen: '', cur: null, prev: null, prevView: null, last: { rendered: 0, missing: 0, drawn: 0 } };
   const tiledCell = () => !window.__ebwNoTiles && shapes().length >= TILE_FROM;   // __ebwNoTiles: probes compare with the direct drawing
   function tileGen() {
@@ -649,10 +650,19 @@ export function createLayoutEditor(app) {
     } else for (const i of shapesIn(vr.x1, vr.y1, vr.x2, vr.y2)) { const s = ix.shapes[i]; if (vis(s.layer)) { visible.push(s); visBB.push(i); } }
     // Large layouts (imported GDS): one path per layer style instead of one per shape, and shapes
     // smaller than a pixel as dots. Up to BATCH_FROM visible shapes the per-shape drawing below is
-    // used unchanged (overlaps darken, every outline stroked).
+    // used (every outline stroked; the fills through a buffer, so overlaps do not darken).
     const BATCH_FROM = 4000;
     if (visible.length > BATCH_FROM) paintShapes(ctx, ix, visBB, dx, dy, ed.s, true, false);
-    const groupsDrawn = new Set();
+    // The fills go through a buffer per kind of shape (plain, selected, device area), painted opaque there and
+    // laid over the canvas once with the kind's transparency: an overlap is then no darker than the rest,
+    // as it is no more exposed than the rest (core/geom/heal.js). The outlines are stroked afterwards.
+    const groupsDrawn = new Set(), strokes = [], bufUsed = new Set();
+    const fillInto = (kind) => {
+      let b = fillBuf[kind];
+      if (!b || b.width !== canvas.width || b.height !== canvas.height) { b = fillBuf[kind] = document.createElement('canvas'); b.width = canvas.width; b.height = canvas.height; b.g = b.getContext('2d'); }
+      if (!bufUsed.has(kind)) { bufUsed.add(kind); b.g.setTransform(1, 0, 0, 1, 0, 0); b.g.clearRect(0, 0, b.width, b.height); b.g.setTransform(ctx.getTransform()); }
+      return b.g;
+    };
     for (const s of visible) {
       if (visible.length > BATCH_FROM) break;                // drawn in batches above
       // a fused object is drawn as ONE outline (the union of its members): a ring, or a shape with a
@@ -665,12 +675,14 @@ export function createLayoutEditor(app) {
       } else { p = new Path2D(); addShapePath(p, s, dx, dy); }
       const sel = ed.selection.has(s.id), col = layerColor(s.layer), dev = isDeviceLayer(s.layer);
       const fused = s.groupId && !isBody(s.groupId);         // fused by the user (dashed green); a body ('gb') looks like any shape
-      ctx.fillStyle = col; ctx.globalAlpha = sel ? (dev ? 0.18 : 0.5) : dev ? 0.07 : 0.32; ctx.fill(p, 'nonzero');
-      ctx.globalAlpha = 1;
-      ctx.lineWidth = (sel ? 2 : dev ? 1.5 : 1) * ed.s;
-      ctx.strokeStyle = sel ? '#06f' : fused ? '#3a7a1f' : col;
-      ctx.setLineDash(dev ? [8 * ed.s, 4 * ed.s] : fused ? [6 * ed.s, 3 * ed.s] : []);
-      ctx.stroke(p);
+      const g = fillInto(dev ? (sel ? 'devSel' : 'dev') : sel ? 'sel' : 'plain'); g.fillStyle = col; g.fill(p, 'nonzero');
+      strokes.push({ p, w: (sel ? 2 : dev ? 1.5 : 1) * ed.s, c: sel ? '#06f' : fused ? '#3a7a1f' : col, d: dev ? [8 * ed.s, 4 * ed.s] : fused ? [6 * ed.s, 3 * ed.s] : null });
+    }
+    if (bufUsed.size) {
+      const T = ctx.getTransform(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+      for (const [kind, a] of [['dev', 0.07], ['plain', 0.32], ['devSel', 0.18], ['sel', 0.5]]) if (bufUsed.has(kind)) { ctx.globalAlpha = a; ctx.drawImage(fillBuf[kind], 0, 0); }
+      ctx.globalAlpha = 1; ctx.setTransform(T);
+      for (const k of strokes) { ctx.lineWidth = k.w; ctx.strokeStyle = k.c; ctx.setLineDash(k.d || []); ctx.stroke(k.p); }
       ctx.setLineDash([]);
     }
 
@@ -1140,7 +1152,7 @@ export function createLayoutEditor(app) {
     const varied = dMax - dMin > 1e-9;
     if (!confirm(`Fuse ${sel.length} shapes into one object?\n\nThey will share a single uniform dose of ${dose.toFixed(1)} µC/cm²`
       + (varied ? ` (the mean of ${dMin.toFixed(1)}–${dMax.toFixed(1)})` : '')
-      + ', and any area where they overlap will be exposed once instead of twice.\n\nYou can reverse this with Un-fuse, or with Undo.')) return;
+      + ', and a proximity correction will treat them as one shape.\n\n(Overlaps are exposed once whether fused or not: where shapes overlap, the largest dose wins.)\n\nYou can reverse this with Un-fuse, or with Undo.')) return;
     pushUndo();
     const gid = uid('g');
     shapes().forEach((s) => { if (keys.has(groupKeyOf(s))) { s.groupId = gid; s.dose = dose; s.writeDose = null; } });

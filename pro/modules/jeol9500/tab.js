@@ -7,6 +7,7 @@
 // Part of module jeol9500: it sees the Workbench only through the module host (src/modules/host.js).
 
 import { JBX9500_DTU } from './profile.js';
+import { healOverlaps } from '../../src/core/geom/heal.js';
 import { patternStats, doseRanks, writeTime, currentSweep, jdfText, sdfText, checkPlan, parseWrtestCSV, fmtHMS } from './plan.js';
 
 const P = JBX9500_DTU;
@@ -171,7 +172,7 @@ export function mountJeolTab(host, root) {
     const s = S(), w = app.project.writing, haveW = !!(w && w.active && w.library);
     const src = s.source === 'auto' ? (haveW ? 'writing' : 'design') : s.source;
     if (src === 'writing' && !haveW) return { src, missing: true };
-    return { src, lib: src === 'writing' ? w.library : app.project.library, classes: src === 'writing' ? w.classes : null };
+    return { src, lib: src === 'writing' ? w.library : healOverlaps(app.project.library), classes: src === 'writing' ? w.classes : null };   // overlaps are written once
   }
   function stats(src) {
     const key = `${app.version}|${src.src}`;

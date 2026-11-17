@@ -12,7 +12,8 @@
 // out: {id, ok, result | error}   (+ {id, progress} while correcting)
 
 import { createEngine } from '../core/exposure/engine.js';
-import { sceneCache } from '../core/exposure/scene.js';
+import { sceneCache, onlyLayerOf } from '../core/exposure/scene.js';
+import { healOverlaps } from '../core/geom/heal.js';
 import { correctPerShape } from '../core/pec/pershape.js';
 import { wienerCorrection } from '../core/pec/wiener.js';
 import { psfLabel, psfFromSettings } from '../core/psf/settings.js';
@@ -45,12 +46,26 @@ function pageSpawn() {
 const delegated = new Map();
 let nextRid = 1;
 
-let project = null, version = -1;
+let project = null, version = -1, rawLibrary = null;   // project.library is healed (overlaps exposed once); rawLibrary as drawn
 const engines = new Map();
+// one exposure layer alone (Fab Studio: a lithography step per layer): the drawn library restricted to it,
+// healed within it; with writing data in use, the writing data of that layer
+function layerEngine(kind, layer) {
+  if (kind === 'design' && !project.writing) kind = 'normal';
+  const key = `${kind}|layer ${layer}`;
+  let e = engines.get(key);
+  if (!e) {
+    const lib = kind === 'normal' && project.writing ? onlyLayerOf(project.writing.library, layer) : healOverlaps(onlyLayerOf(rawLibrary, layer));
+    e = createEngine({ library: lib, psf: project.psf }, kind === 'uncorrected' ? { doseOverride: (s) => s.dose || 0 } : {});
+    engines.set(key, e);
+  }
+  return e;
+}
 // the engines on the design library share one geometry index (built once for a large layout);
 // without writing data 'normal' and 'design' are the same engine
 let designScene = null;
-function engine(kind = 'normal') {
+function engine(kind = 'normal', layer = null) {
+  if (layer) return layerEngine(kind, layer);
   if (kind === 'design' && !project.writing) kind = 'normal';
   let e = engines.get(kind);
   if (!e) {
@@ -99,7 +114,9 @@ self.onmessage = (ev) => {
   if (m.type === 'helperError') { helperErrors.get(m.hid)?.(m.message); return; }
   if (m.type === 'project') {
     const p = m.project;
-    project = { ...p, library: unpackLibrary(p.library), writing: p.writing ? { ...p.writing, library: unpackLibrary(p.writing.library) } : null };
+    rawLibrary = unpackLibrary(p.library);
+    // overlaps are exposed once, the largest dose wins (core/geom/heal.js): everything below works on the healed layout
+    project = { ...p, library: healOverlaps(rawLibrary), writing: p.writing ? { ...p.writing, library: unpackLibrary(p.writing.library) } : null };
     version = m.version; engines.clear(); altEngines.clear(); designScene = null; return;
   }
   // a helper's share of the fracture or the short range (srpool.js; helpers.js does the work)
@@ -111,13 +128,13 @@ self.onmessage = (ev) => {
     switch (m.type) {
       case 'raster': {
         const [field, kind] = route(m.field);
-        const data = engine(kind).raster(m.grid, field);
+        const data = engine(kind, m.layer).raster(m.grid, field);
         reply({ data, grid: m.grid, field: m.field, ms: performance.now() - t0 }, [data.buffer]);
         break;
       }
       case 'points': {
         const out = {};
-        for (const f of m.fields) { const [field, kind] = route(f); out[f] = engine(kind).doseAt(m.points, field); }
+        for (const f of m.fields) { const [field, kind] = route(f); out[f] = engine(kind, m.layer).doseAt(m.points, field); }
         reply({ values: out, ms: performance.now() - t0 });
         break;
       }

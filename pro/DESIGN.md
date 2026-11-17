@@ -1827,3 +1827,22 @@ and the modules). Until 2026-11-17 these were "plugins" with a tab each; that co
   The table of models is in modules/fet-2d/README.md.
 - **Gates:** G13 modules (38), G14 2D FET (18), G15 File I/O tab (12); G5S, G7B, G7D, G8,
   G9, G9B, G10B updated.
+
+## 13. Overlaps and layers in the exposure (2026-11-17)
+
+- **Overlaps are exposed once; the largest dose wins** (Peter). `core/geom/heal.js`: within each ordinary cell, an exposed
+  object loses the area covered by an object with a higher design dose (equal dose: by the one drawn first). The pieces
+  keep the object's key (group id or id), layer, dose and writing dose, so corrections computed on the healed library
+  apply to the drawn shapes; the design is not changed. Who heals: the exposure worker on receiving the project (maps,
+  per-shape and fractured correction, Fab Studio's layout dose, Analysis), the client for the desktop backend's
+  correction, the JEOL module for its plan. Not healed: overlaps between a cell's shapes and its instances or between
+  instances; packed (fractured) cells; the design-mode GDS export, which writes the shapes as drawn.
+- **Fuse** is now about being one object with one dose (one shape to a correction), no longer about the overlap.
+- **Pattern Studio** fills shapes through one buffer per kind (plain, selected, device) so an overlap is no darker.
+- **One layer per lithography step:** `exposedLayer(lib)` honours `lib.onlyLayer`; the worker keeps engines per layer
+  (`raster` / `points` requests with `layer`), healed within that layer only; Fab Studio's Expose step has "Layer of the
+  layout" (`params.layer`, absent = all exposure layers) and names the layer in the flow.
+- **Fab 3D:** the mesh merges faces on one common grid (`mesh.tile`) and the viewer orders horizontal faces by tile and
+  height, so a see-through resist over a flake shows no false grid.
+- **Gates:** G16 layers (colour, padlock), G17 3D see-through, G18 overlaps (core), G19 overlaps and layers in the page.
+
