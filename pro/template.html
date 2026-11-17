@@ -15,16 +15,38 @@
   .appbar { position:sticky; top:0; z-index:50; display:flex; align-items:center; gap:18px; padding:8px 16px; background:#111; color:#fff; }
   .brand { font-weight:650; font-size:16px; letter-spacing:.01em; white-space:nowrap; }
   .brand small { font-weight:400; color:#9aa; margin-left:6px; font-size:12px; }
+  /* Pro: the badge sits under the name (two lines), so the tabs keep their room */
+  .brand.has-pro { display:flex; flex-direction:column; align-items:flex-start; line-height:1.1; gap:2px; }
+  .brand .pro { display:inline-block; padding:1px 6px; border-radius:5px; background:#c0122b; color:#fff; font-size:10px; font-weight:700; letter-spacing:.04em; line-height:1.3; }
   #brand { cursor:pointer; } #brand:hover { text-decoration:underline; text-underline-offset:3px; }
   .about p { line-height:1.55; margin:0 0 10px; }
   .tabs { display:flex; gap:2px; }
   .tabs button { background:transparent; color:#bbb; border:0; padding:7px 14px; border-radius:8px; cursor:pointer; }
   .tabs button:hover { background:#222; color:#fff; }
   .tabs button.active { background:#fff; color:#111; font-weight:600; }
-  /* machine-specific modules (plugins of kind 'machine'): amber, after the general tabs */
-  .tabs button.machine { color:#f6b44f; }
-  .tabs button.machine:hover { background:#3a2a10; color:#ffd28a; }
-  .tabs button.machine.active { background:#f59e0b; color:#1b1203; }
+  /* the Modules tab (amber, last) and File I/O (first); the machine banner inside a machine module */
+  .tabs button.modules-tab { color:#f6b44f; }
+  .tabs button.modules-tab:hover { background:#3a2a10; color:#ffd28a; }
+  .tabs button.modules-tab.active { background:#f59e0b; color:#1b1203; }
+  .tabs button.file-tab { color:#9fd0ff; }
+  .tabs button.file-tab.active { background:#dbeafe; color:#0b2a4a; }
+  #fileName { cursor:pointer; }
+  #fileName:hover { text-decoration:underline; }
+  .fileio { max-width:1000px; }
+  .fio-current { margin-bottom:10px; font-size:13px; }
+  .fio-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:10px; }
+  .btn.fio { text-align:left; display:flex; flex-direction:column; align-items:flex-start; gap:3px; padding:10px 12px; }
+  .btn.fio:hover { border-color:#666; background:#f7f7f8; }
+  .btn.fio b { font-size:14px; }
+  .btn.fio span { font-size:12px; color:#666; font-weight:400; line-height:1.35; }
+  .fio-else { margin:0; padding-left:18px; font-size:13px; line-height:1.7; }
+  #tab-modules.tab { padding:8px 12px 4px; }
+  .modbar { display:flex; align-items:center; gap:10px; margin:0 0 8px; padding:6px 10px; border:1px solid #efd8b4; background:#fffaf0; border-radius:10px; }
+  .modbar-l { font-weight:700; font-size:13px; color:#7a4a00; }
+  #moduleSel { width:auto; min-width:220px; font-weight:600; }
+  .modbar-info { font-size:12px; color:#555; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .module-ver { margin-left:8px; color:#999; }
+  .module-empty { padding:16px 4px; }
   .machine-banner { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 12px; padding:8px 12px; border-radius:10px;
     background:linear-gradient(90deg,#fff4e0,#fffaf2); border:1px solid #f3c27a; color:#7a4a00; font-size:13px; }
   .machine-chip { font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; background:#f59e0b; color:#1b1203; border-radius:6px; padding:1px 7px; }
@@ -212,27 +234,55 @@
 <header class="appbar">
   <div class="brand" id="brand" role="button" tabindex="0" title="About the EBL Workbench">EBL Workbench</div>
   <nav class="tabs" id="tabs">
+    <button data-tab="file" class="file-tab" title="New, open and save projects; import and export GDSII layouts">File I/O</button>
     <button data-tab="layout" class="active">Pattern Studio</button>
     <button data-tab="psf">PSF</button>
     <button data-tab="resists" title="The resist library: contrast curves with their conditions and sources, advice, and a model for other conditions — marked calibrated, inside the process window, or extrapolated">Resists</button>
-    <button data-tab="exposure">Exposure</button>
+    <button data-tab="exposure">Exposure &amp; Proximity Studio</button>
     <button data-tab="fab">Fab Studio</button>
     <button data-tab="analysis">Analysis</button>
+    <button data-tab="modules" class="modules-tab" title="Modules for one machine or one kind of device, picked from a list: JEOL 9500, Graphene FET device, …">Modules</button>
   </nav>
   <span class="kbdhint" title="Hold the K key for the shortcuts of the tab in use">hold <kbd>K</kbd> for shortcuts</span>
   <div class="filebar">
-    <span id="fileName"></span>
-    <button class="btn small" id="btnNew">New</button>
-    <button class="btn small" id="btnOpen">Open…</button>
-    <button class="btn small" id="btnSave" title="Save everything in one .ebw.json file">Save</button>
-    <button class="btn small" id="btnSaveAs">Save as…</button>
-    <button class="btn small" id="btnImportGds" title="Import a GDSII layout (CleWin, L-Edit, or a proximity-corrected file with its dose table)">Import GDS…</button>
-    <button class="btn small" id="btnExportGds" title="Export the layout, or the fractured dose classes, as GDSII">Export GDS…</button>
-    <button class="btn small" id="btnDemo">Demo</button>
+    <span id="fileName" role="button" tabindex="0" title="The project in use. File I/O: save it, open another, import or export GDS"></span>
   </div>
 </header>
 
 <main>
+<!-- ======================= FILE I/O ======================= -->
+<section class="tab" id="tab-file">
+  <div class="fileio">
+    <div class="panel">
+      <div class="section-title">Project</div>
+      <div class="fio-current">In use: <b id="fioName">—</b> <span class="hint" id="fioSaved"></span></div>
+      <div class="fio-grid">
+        <button class="btn fio" id="btnNew"><b>New</b><span>An empty project: no shapes, the default PSF.</span></button>
+        <button class="btn fio" id="btnOpen"><b>Open…</b><span>A project file (.ebw.json) or a Pattern Studio export. You can also drop a file anywhere on the window.</span></button>
+        <button class="btn fio" id="btnSave" title="Save everything in one .ebw.json file"><b>Save</b><span>Everything in one .ebw.json file: layout, PSF and Monte Carlo result, corrections, Fab recipe, and every tab's and module's settings.</span></button>
+        <button class="btn fio" id="btnSaveAs"><b>Save as…</b><span>The same, under a new name.</span></button>
+        <button class="btn fio" id="btnDemo"><b>Demo</b><span>The demo pattern, to try things out.</span></button>
+      </div>
+      <p class="hint" style="margin:10px 0 0;">Saved files go to your downloads folder. This browser also keeps your last session (autosave) — a convenience, not a backup: save your work.</p>
+    </div>
+    <div class="panel">
+      <div class="section-title">Layout — GDSII</div>
+      <div class="fio-grid">
+        <button class="btn fio" id="btnImportGds" title="Import a GDSII layout (CleWin, L-Edit, or a proximity-corrected file with its dose table)"><b>Import GDS…</b><span>A GDSII layout (CleWin, L-Edit, KLayout), or a proximity-corrected file with its dose table.</span></button>
+        <button class="btn fio" id="btnExportGds" title="Export the layout, or the fractured dose classes, as GDSII"><b>Export GDS…</b><span>The layout, or the fractured dose classes, as GDSII for the writer's software (BEAMER).</span></button>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="section-title">Other files, in their own tabs</div>
+      <ul class="fio-else">
+        <li><a href="#" data-goto="fab">Fab Studio</a>: process recipes — Export recipe… / Import recipe… (EBL_recipe.json).</li>
+        <li><a href="#" data-goto="resists">Resists</a>: resist packs — Import pack… / Export my additions….</li>
+        <li><a href="#" data-goto="modules">Modules</a>: each module writes its own files (JEOL 9500: the jobdeck and schedule; Graphene FET device: the measured curves as CSV).</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
 <!-- ======================= LAYOUT ======================= -->
 <section class="tab active" id="tab-layout">
   <div class="toolbar">
@@ -392,6 +442,16 @@
 <section class="tab" id="tab-exposure"></section>
 <section class="tab" id="tab-fab"></section>
 <section class="tab" id="tab-analysis"></section>
+<!-- ======================= MODULES (src/modules/host.js) ======================= -->
+<section class="tab" id="tab-modules">
+  <div class="modbar">
+    <label class="modbar-l" for="moduleSel">Module</label>
+    <select class="field" id="moduleSel" title="The module shown below"></select>
+    <span class="modbar-info" id="moduleInfo"></span>
+  </div>
+  <div class="hint module-empty" id="moduleEmpty" hidden>No modules in use. ⚙ Settings → Modules lists them, switches them on, and loads module files.</div>
+  <div id="modulePanes"></div>
+</section>
 </main>
 
 <div id="tip"></div>

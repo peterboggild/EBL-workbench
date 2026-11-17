@@ -154,7 +154,27 @@ export function createChipSession(dev, chip) {
     const In = I * rel() + 2e-12 * gauss(), Vn = V * rel() + 0.5e-6 * gauss();
     const v12 = Number.isFinite(L.v1) && Number.isFinite(L.v2) ? V * (L.v1 - L.v2) + (L.B ? L.B.v1 - L.B.v2 : 0) : NaN;
     const V12 = Number.isFinite(v12) ? v12 * rel() + 0.5e-6 * gauss() : NaN;
-    return { I: In, Vsd: Vn, V12, IG: IG + 5e-13 * gauss(), state: S.bd.state, inCompliance, nCh: L.st.nCh, EFch: L.st.EFch, nT: L.nT, VD: diracVoltage(dev, chip, L.nT), iters: L.iters };
+    return { I: In, Vsd: Vn, V12, IG: IG + 5e-13 * gauss(), state: S.bd.state, inCompliance, nCh: L.st.nCh, EFch: L.st.EFch, nT: L.nT, gLeak: L.B ? S.bd.g : 0, VD: diracVoltage(dev, chip, L.nT), iters: L.iters };
+  };
+
+  // The maps of an earlier reading, solved again: the sheet at that gate voltage and trap charge (and
+  // leak, if the dielectric was leaking then), with that run's wiring. A side calculation: the chip's
+  // state, the live solution and the sweep's warm start are left as they were. Returns the drive
+  // solution (S at 1 V, D at 0 V) as the maps use it: {fem: {x, NX, gNode, mNode, n}, sheet: {n, sig}, iters}.
+  S.mapAt = (Vg, nT, gLeak, wiring) => {
+    if (!wiring?.S || !wiring?.D || !Number.isFinite(Vg) || !Number.isFinite(nT)) return null;
+    const sheet = { n: new Float32Array(dev.N), sig: new Float32Array(dev.N) };
+    const st = sheetState(dev, chip, field, Vg, nT, sheet);
+    const keep = new Float64Array(fem.x);
+    fem.setSheet(st.sig);
+    if (gLeak > 0 && S.bd.node >= 0) fem.addDiag(S.bd.node, gLeak);
+    const fixed = [];
+    for (const i of wiring.S.nodes) fixed.push([i, 1]);
+    for (const i of wiring.D.nodes) fixed.push([i, 0]);
+    const r = fem.solve(fixed);
+    const x = new Float64Array(fem.x);
+    fem.x.set(keep);
+    return { fem: { x, NX: fem.NX, gNode: fem.gNode, mNode: fem.mNode, n: fem.n }, sheet, iters: r.iters };
   };
   return S;
 }

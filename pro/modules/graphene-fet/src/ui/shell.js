@@ -1,5 +1,5 @@
 // The page of Graphene FET as one string each for the style and the markup, so the same app can be
-// mounted on its own page (standalone.js) or inside a shadow root in an EBL Workbench tab (plugin.js).
+// mounted on its own page (standalone.js) or inside a shadow root in EBL Workbench's Modules tab (module.js).
 // Every size is in var(--r), the stage's unit, which fit() sets from the space the stage gets.
 
 export const SHELL_CSS = `
@@ -57,6 +57,7 @@ export const SHELL_CSS = `
   .btn.primary { background:#000; color:#fff; border-color:#000; } .btn.primary:hover { background:#333; }
   .btn.small { padding:calc(.1*var(--r)) calc(.5*var(--r)); font-size:calc(.82*var(--r)); }
   .btn.go { background:var(--ok); color:#fff; border-color:var(--ok); }
+  .btn.undo { background:#fff7e6; border-color:#e0a030; color:#7a4a00; }
   .label { font-size:calc(.8*var(--r)); color:var(--muted); margin-bottom:calc(.1*var(--r)); display:flex; align-items:center; gap:calc(.25*var(--r)); }
   .field { width:100%; border:1px solid #ccc; border-radius:calc(.5*var(--r)); padding:calc(.25*var(--r)) calc(.45*var(--r)); background:#fff; }
   select.field { padding:calc(.22*var(--r)) calc(.3*var(--r)); }
@@ -127,7 +128,7 @@ export const SHELL_CSS = `
   /* overlays on views */
   .vmsg { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; color:#6b7280; font-size:calc(.95*var(--r)); padding:calc(2*var(--r)); pointer-events:none; }
   .vmsg[hidden] { display:none; }
-  .legendrow { display:flex; gap:calc(.6*var(--r)); align-items:center; font-size:calc(.8*var(--r)); color:#444; flex-wrap:nowrap; overflow:hidden; white-space:nowrap; }
+  .legendrow { flex:none; display:flex; gap:calc(.6*var(--r)); align-items:center; font-size:calc(.8*var(--r)); color:#444; flex-wrap:nowrap; overflow:hidden; white-space:nowrap; }
   .lg { display:inline-flex; align-items:center; gap:calc(.25*var(--r)); }
   .lg i { display:inline-block; width:calc(1.3*var(--r)); height:0; border-top:2px solid; }
   .lg i.dash { border-top-style:dashed; }
@@ -204,7 +205,7 @@ export const SHELL_HTML = `<div id="stageWrap"><div id="stage">
       </div>
 
       <div class="card off" id="card4">
-        <h3><span class="num">4</span> Measure <span class="q" data-tip="<b>Run</b> starts the gate sweep. The simulation runs in simulated time: the dwell and hold times are seconds on the chip, and <b>Speed</b> sets how fast they pass on your screen.<br><br>Each run is kept and drawn in its own colour (forward sweeps solid, backward dashed). The chip remembers: charge trapped during one run is still there when the next starts.<br><br><b>Set gate &amp; read</b> takes a single reading at one gate voltage.">?</span></h3>
+        <h3><span class="num">4</span> Measure <span class="q" data-tip="<b>Run</b> starts the gate sweep. The simulation runs in simulated time: the dwell and hold times are seconds on the chip, and <b>Speed</b> sets how fast they pass on your screen.<br><br>Each run is kept and drawn in its own colour (forward sweeps solid, backward dashed). The chip remembers: charge trapped during one run is still there when the next starts.<br><br><b>Set gate &amp; read</b> takes a single reading at one gate voltage.<br><br><b>Click a point</b> on the transfer curve to see the potential, current and carrier maps of that reading (solved again on the spot). <b>● Live</b> or Esc goes back to the latest reading. <b>Clear</b> empties the graph (Undo for a few seconds); the chip keeps its trapped charge.">?</span></h3>
         <div class="row"><button class="btn go" id="btnRun">▶ Run</button><button class="btn" id="btnPause" disabled>❚❚ Pause</button><button class="btn" id="btnStop" disabled>■ Stop</button>
           <span class="grow"></span><select class="field" id="speed" style="width:auto;" title="How fast simulated time passes"><option value="1">real time</option><option value="10" selected>× 10</option><option value="100">× 100</option><option value="0">as fast as possible</option></select></div>
         <div class="progress"><div id="prog"></div></div>
@@ -230,6 +231,7 @@ export const SHELL_HTML = `<div id="stageWrap"><div id="stage">
           <label class="row hint" title="Show the finite-element mesh: one square element per voxel column" style="gap:calc(.25*var(--r));"><input type="checkbox" id="showMesh"> mesh</label>
           <span class="grow"></span>
           <span class="hint" id="viewInfo"></span>
+          <button class="btn small undo" id="btnLive" hidden title="These maps belong to a point you clicked on the transfer curve. Back to the maps of the latest reading (or press Esc).">● Live</button>
         </div>
         <div class="vbody" id="viewBody"><canvas id="viewCanvas"></canvas><canvas id="isoCanvas" style="display:none;"></canvas><div class="vmsg" id="viewMsg">Load a recipe to rebuild the device.</div><div class="busy" id="busy" hidden>Rebuilding the device…</div></div>
       </div>
@@ -237,7 +239,7 @@ export const SHELL_HTML = `<div id="stageWrap"><div id="stage">
         <div class="panel viewpanel">
           <div class="vhead">
             <span class="title">Transfer curve</span>
-            <select class="field" id="qtySel" style="width:auto;max-width:calc(17*var(--r));" title="What to plot">
+            <select class="field" id="qtySel" style="width:auto;max-width:calc(17*var(--r));min-width:calc(8*var(--r));flex:0 1 auto;" title="What to plot">
               <option value="G2">Conductance, 2-probe: I / V_SD</option>
               <option value="R2">Resistance, 2-probe: V_SD / I</option>
               <option value="G4">Conductance, 4-probe: I / V₁₂</option>
@@ -248,6 +250,7 @@ export const SHELL_HTML = `<div id="stageWrap"><div id="stage">
             <select class="field" id="unitSel" style="width:auto;" title="Units of conductance"><option value="uS">µS</option><option value="g0">4e²/h</option></select>
             <span class="grow"></span>
             <div class="legendrow" title="Solid: sweeping in the direction Start → Stop. Dashed: sweeping back."><span class="lg"><i></i>fwd</span><span class="lg"><i class="dash"></i>back</span></div>
+            <button class="btn small" id="btnClearPlot" style="flex:none;" title="Clear the graph: removes all runs (export them first if you want to keep them). The chip itself is not reset: its trapped charge stays.">Clear</button>
           </div>
           <div class="vbody" id="tcBody"><canvas id="tcCanvas"></canvas><div class="vmsg" id="tcMsg">No measurement yet.</div></div>
         </div>

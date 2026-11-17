@@ -14,12 +14,14 @@ Copy-Item "$src\native\*.cpp", "$src\native\*.h", "$src\native\json.hpp", "$src\
 Copy-Item "$src\desktop\*.mjs" "$pro\desktop\" -Force
 Get-ChildItem "$pro\src" -Recurse -File | Remove-Item -Force
 Copy-Item "$src\src\*" "$pro\src\" -Recurse -Force
-foreach ($f in 'package.json', 'build.js', 'template.html', 'DESIGN.md', 'README.md', 'plugins.json') { Copy-Item "$src\$f" "$pro\$f" -Force }
-# plugins (DESIGN §12): their sources, built into the page by build.js and buildable as stand-alone files
-if (Test-Path "$pro\plugins") { Get-ChildItem "$pro\plugins" -Recurse -File | Remove-Item -Force }
-New-Item -ItemType Directory -Force "$pro\plugins" | Out-Null
-Copy-Item "$src\plugins\*" "$pro\plugins\" -Recurse -Force
-Get-ChildItem "$pro\plugins" -Directory -Recurse | Where-Object { $_.Name -in 'out', 'node_modules' } | Remove-Item -Recurse -Force   # run outputs
+foreach ($f in 'package.json', 'build.js', 'template.html', 'DESIGN.md', 'README.md', 'modules.json') { Copy-Item "$src\$f" "$pro\$f" -Force }
+# modules (DESIGN §12): their sources, built into the page by build.js and buildable as module files
+# (until 2026-11-17 these were plugins/ and plugins.json: removed from the repo)
+foreach ($old in "$pro\plugins", "$pro\plugins.json", "$pro\src\plugins") { if (Test-Path $old) { Remove-Item $old -Recurse -Force } }
+if (Test-Path "$pro\modules") { Get-ChildItem "$pro\modules" -Recurse -File | Remove-Item -Force }
+New-Item -ItemType Directory -Force "$pro\modules" | Out-Null
+Copy-Item "$src\modules\*" "$pro\modules\" -Recurse -Force
+Get-ChildItem "$pro\modules" -Directory -Recurse | Where-Object { $_.Name -in 'out', 'node_modules' } | Remove-Item -Recurse -Force   # run outputs
 # tests and dev tools; test\out and test\usertest hold run outputs and are not copied
 Get-ChildItem "$src\test" | Where-Object { $_.Name -notin 'out', 'usertest' } | Copy-Item -Destination "$pro\test\" -Recurse -Force
 Get-ChildItem "$src\tools" | Where-Object { $_.Name -ne 'pro-package' } | Copy-Item -Destination "$pro\tools\" -Recurse -Force

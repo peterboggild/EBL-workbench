@@ -27,13 +27,14 @@ try {
   await page.goto(pageUrl('?fresh=1'));
   await ev(`window.confirm = () => true; window.__blobs = []; const o = URL.createObjectURL; URL.createObjectURL = (b) => { window.__blobs.push(b); return o(b); }`);
 
-  section('The machine tab');
+  section('The machine module');
   const order = await ev(`[...document.querySelectorAll('#tabs button[data-tab]')].map((b) => b.dataset.tab).join(',')`);
-  check('JEOL 9500 comes last, after Analysis (machine modules after the general tabs)', order === 'layout,psf,resists,exposure,fab,analysis,jeol', order);
-  await page.clickEl('#tabs button[data-tab="jeol"]');
-  const bg = await ev(`getComputedStyle(document.querySelector('#tabs button[data-tab="jeol"]')).backgroundColor`);
+  check('Modules comes last, after Analysis', order.endsWith('analysis,modules'), order);
+  await page.clickEl('#tabs button[data-tab="modules"]');
+  await ev(`(() => { const s = document.getElementById('moduleSel'); s.value = 'jeol9500'; s.dispatchEvent(new Event('change')); })()`);
+  const bg = await ev(`getComputedStyle(document.querySelector('#tabs button[data-tab="modules"]')).backgroundColor`);
   const bgOther = await ev(`(() => { const b = document.querySelector('#tabs button[data-tab="fab"]'); return getComputedStyle(b).color; })()`);
-  check('its tab is amber when open, unlike the others', bg === 'rgb(245, 158, 11)', `${bg} (an inactive tab's text: ${bgOther})`);
+  check('the Modules tab is amber when open, unlike the others; JEOL 9500 picked', bg === 'rgb(245, 158, 11)' && (await ev(`__workbench.modules.selected()`)) === 'jeol9500', `${bg} (an inactive tab's text: ${bgOther})`);
   check('banner: machine, site, "machine-specific module"', /JEOL JBX-9500FS.*DTU Nanolab.*machine-specific module/i.test(await ev(`document.querySelector('.machine-banner').textContent`)));
   check('the demo pattern gets a write time', await waitFor(`/\\d+:\\d\\d:\\d\\d/.test(document.querySelector('.jl-total')?.textContent || '')`), (await ev(`document.querySelector('.jl-total').textContent`)).replace(/\s+/g, ' '));
   check('design doses described', /Design doses: .*exposed/.test(await txt('jlPattern')), (await txt('jlPattern')).slice(0, 140));
@@ -55,7 +56,7 @@ try {
   await page.clickEl('#exFrRun');
   check('fracture & correct finishes', await waitFor(`!document.getElementById('exFrApply').disabled`, 120000));
   await page.clickEl('#exFrApply');
-  await page.clickEl('#tabs button[data-tab="jeol"]');
+  await page.clickEl('#tabs button[data-tab="modules"]');
   const nCls = await ev(`__workbench.app.project.writing.classes.length`);
   check('the tab switches to the writing data', await waitFor(`/Fractured writing data/.test(document.getElementById('jlPattern').textContent)`), (await txt('jlPattern')).slice(0, 160));
   const nRanks = await ev(`document.querySelectorAll('#jlRanks tr').length - 1`);

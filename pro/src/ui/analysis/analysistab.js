@@ -30,7 +30,7 @@ const pct = (v) => `${v >= 0 ? '+' : ''}${(100 * v).toFixed(1)} %`;
 
 export const ANALYSIS_DEFAULTS = { probes: [], resist: 'PMMA', D100: null, gamma: null, baseDose: null, tol: 10, showUncorrected: true, kept: true, measured: {}, selected: null, field: 'delivered' };
 
-export function createAnalysisTab(app, { psfTab, plugins } = {}) {
+export function createAnalysisTab(app, { psfTab, modules } = {}) {
   const root = $('tab-analysis');
   const S = () => {
     app.project.settings ??= {};
@@ -93,7 +93,7 @@ export function createAnalysisTab(app, { psfTab, plugins } = {}) {
         <div id="anProbeList"></div>
       </div>
       <div class="panel">
-        <div class="section-title">Resist and dose <span class="q" data-tip="<b>D₁₀₀</b> — the clearing dose (positive) or saturation dose (negative) of the resist, in µC/cm², for its standard development; the presets are Fab Studio's.<br><b>Dose</b> — the absolute dose of the Workbench's nominal dose (Pattern Studio's dose 100 is written at this many µC/cm²; the same number as RESIST in the JEOL tab).<br><b>Tolerance</b> — how far the width may stray from its target and still count as printed.">?</span></div>
+        <div class="section-title">Resist and dose <span class="q" data-tip="<b>D₁₀₀</b> — the clearing dose (positive) or saturation dose (negative) of the resist, in µC/cm², for its standard development; the presets are Fab Studio's.<br><b>Dose</b> — the absolute dose of the Workbench's nominal dose (Pattern Studio's dose 100 is written at this many µC/cm²; the same number as RESIST in the JEOL 9500 module).<br><b>Tolerance</b> — how far the width may stray from its target and still count as printed.">?</span></div>
         <div class="two">
           <div><div class="label">Resist</div><select class="field" id="anResist"></select></div>
           <div><div class="label">Thickness (nm)</div><input class="field" id="anThick" type="number" min="5" step="10"></div>
@@ -654,16 +654,16 @@ export function createAnalysisTab(app, { psfTab, plugins } = {}) {
     s.baseDose = +Math.sqrt(cw.lo * cw.hi).toPrecision(4); app.markDirty(); render();
     toast(`The middle (in log dose) of the shared window: ${fmtD(s.baseDose)} µC/cm².`);
   };
-  // machine plugins can take the calibrated dose (e.g. RESIST in the JEOL tab): one button each
+  // machine modules can take the calibrated dose (e.g. RESIST in the JEOL 9500 module): one button each
   const doseTargets = () => {
-    const list = plugins ? plugins.doseTargets() : [];
+    const list = modules ? modules.doseTargets() : [];
     $('anDoseTargets').innerHTML = list.map((t, i) => `<button class="btn small" data-dose-target="${i}" title="${esc(t.title || '')}">${esc(t.label)}</button>`).join('');
     for (const b of $('anDoseTargets').querySelectorAll('[data-dose-target]')) b.onclick = () => {
       const t = list[+b.dataset.doseTarget], s = S(), B = s.baseDose ?? app.nominalDose();
       try { toast(t.run(B) || `${t.label}: ${fmtD(B)} µC/cm².`); } catch (e) { toast(`${t.label} failed: ${e.message}`); }
     };
   };
-  doseTargets(); plugins?.onChange(doseTargets);
+  doseTargets(); modules?.onChange(doseTargets);
   $('anMeas').oninput = () => { const p = sel(); if (!p) return; S().measured[p.id] = $('anMeas').value; app.markDirty(); render(); };
 
   // ---------------------------------------------------------------- calibration

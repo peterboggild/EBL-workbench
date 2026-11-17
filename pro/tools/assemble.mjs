@@ -3,7 +3,7 @@
 //   node pro/tools/assemble.mjs --core <built ebw-core[.exe]> --out <dir> [--libomp <libomp.dylib>]
 // → <dir>/EBL Workbench Pro/
 //     EBL Workbench.html, tutorial/videos/*.mp4        the page (the HTML build) and its videos
-//     plugins/README.txt                                the drop-in folder for plugin files
+//     modules/README.txt                                the drop-in folder for module files
 //     Start EBL Workbench Pro.cmd | .command | start-ebl-workbench-pro.sh, README.txt (+ .ico on Windows)
 //     app/desktop/*.mjs, app/desktop/bin/ebw-core[.exe] (+ libomp.dylib on macOS)
 //     app/src/**, app/package.json, app/tools/smoke.mjs
@@ -26,8 +26,9 @@ const cp = (a, b) => { fs.mkdirSync(path.dirname(b), { recursive: true }); fs.cp
 fs.rmSync(pkg, { recursive: true, force: true });
 cp(path.join(UI, 'app.html'), path.join(pkg, 'EBL Workbench.html'));
 cp(path.join(UI, 'tutorial', 'videos'), path.join(pkg, 'tutorial', 'videos'));
-// the plugins folder (DESIGN §12): the backend loads every .js file put here at start
-cp(path.join(UI, 'plugins', 'README.txt'), path.join(pkg, 'plugins', 'README.txt'));
+// the modules folder (DESIGN §12): the backend loads every .js file put here at start (a file with the id
+// of a built-in module replaces it)
+cp(path.join(UI, 'modules', 'README.txt'), path.join(pkg, 'modules', 'README.txt'));
 for (const f of fs.readdirSync(path.join(PRO, 'desktop'))) if (f.endsWith('.mjs')) cp(path.join(PRO, 'desktop', f), path.join(app, 'desktop', f));
 const exe = plat === 'win' ? 'ebw-core.exe' : 'ebw-core';
 cp(path.resolve(CORE), path.join(app, 'desktop', 'bin', exe));
@@ -76,9 +77,9 @@ Pro is the same Workbench as the HTML version, with the heavy parts on this comp
 Results are the same as in the HTML version.
 
 Nothing is installed and nothing leaves the computer: the backend listens on 127.0.0.1 only.
-Projects are saved with Save / Save as... (downloads folder) and opened with Open...
-Plugins (modules for other machines or applications): put plugin files in the plugins folder;
-see plugins/README.txt.
+Projects are saved and opened in the File I/O tab (Save / Save as... go to the downloads folder).
+Modules (for one machine or one kind of device: JEOL 9500 and Graphene FET device are built in) are in
+the Modules tab; more go in the modules folder, see modules/README.txt.
 Included: Node.js ${ver} (app/node, MIT licence, LICENSE beside it) to run the backend.
 Check the package on this computer: app/node/node${plat === 'win' ? '.exe' : ''} app/tools/smoke.mjs
 ${plat === 'win' ? '' : '\nPlease note: the macOS and Linux versions have not yet been tested by real users. Feedback is\nwelcome at pbog@dtu.dk.\n'}

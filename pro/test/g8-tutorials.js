@@ -8,9 +8,9 @@ import { launch } from './cdp.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { TUTORIALS, tutorialsFor, addTutorials } from '../src/ui/tutorials.js';
-import JEOL_PLUGIN from '../plugins/jeol9500/plugin.js';
-addTutorials(JEOL_PLUGIN.tutorials.map((t) => ({ ...t, module: JEOL_PLUGIN.tab.id })));   // as the page's plugin host does
+import { TUTORIALS, tutorialsFor, setModuleTutorials } from '../src/ui/tutorials.js';
+import JEOL from '../modules/jeol9500/module.js';
+setModuleTutorials(JEOL.tutorials.map((t) => ({ ...t, title: `${JEOL.label} · ${t.title}`, module: 'modules' })));   // as the page's module host does
 
 const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'out');
 mkdirSync(OUT, { recursive: true });
@@ -24,8 +24,8 @@ try {
   await page.goto(pageUrl('?fresh=1'));
   section('A green T beside each module');
   const ts = await ev(`[...document.querySelectorAll('#tabs .tut-t')].map(t => t.dataset.module + ':' + getComputedStyle(t).backgroundColor + ':' + t.textContent)`);
-  check('a T button beside every module tab', JSON.stringify(ts.map((s) => s.split(':')[0])) === '["layout","psf","resists","exposure","fab","analysis","jeol"]', ts.join(' '));
-  check('each module lists its Warnings video first, with a warning sign', ['layout', 'psf', 'resists', 'exposure', 'fab', 'analysis', 'jeol'].every((m) => tutorialsFor(m)[0].warn && /^Warnings/.test(tutorialsFor(m)[0].title)));
+  check('a T button beside every module tab', JSON.stringify(ts.map((s) => s.split(':')[0])) === '["layout","psf","resists","exposure","fab","analysis","modules"]', ts.join(' '));
+  check('each module lists its Warnings video first, with a warning sign', ['layout', 'psf', 'resists', 'exposure', 'fab', 'analysis', 'modules'].every((m) => tutorialsFor(m)[0].warn && /^(JEOL 9500 · )?Warnings/.test(tutorialsFor(m)[0].title)));
   check('each is a green circle with a white T', ts.every((s) => /rgb\(22, 163, 74\)/.test(s) && s.endsWith(':T')), ts[0]);
 
   for (const m of ['layout', 'psf', 'exposure', 'fab']) {

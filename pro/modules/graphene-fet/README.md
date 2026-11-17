@@ -1,14 +1,16 @@
 # Graphene FET — transport lab (source)
 
-One source, two homes (2026-11-16):
+One source, two homes (2026-11-16; a module of the Workbench since 2026-11-17):
 - `00 VSCODE\Graphene FET\Graphene FET.html` — the app on its own page (src/standalone.js), runs offline.
-- `graphene-fet.ebw-plugin.js` — the same app as the EBL Workbench plugin `graphene-fet` (plugin.js): a
-  **Transport** tab whose device comes straight from Fab Studio's voxel grid (`host.fabSnapshot()`, so
-  layout-dose exposures are exact); a changed Fab flow is announced, never rebuilt unasked.
+- the EBL Workbench module `graphene-fet` (module.js), **Graphene FET device** in the Modules tab, built into
+  the Workbench page (source/modules.json) and also made as a file, `graphene-fet.ebw-module.js` (a newer
+  copy loaded by hand or put in Pro's modules folder replaces the built-in one). Its device comes straight
+  from Fab Studio's voxel grid (`host.fabSnapshot()`, so layout-dose exposures are exact); a changed Fab
+  flow is announced, never rebuilt unasked.
 
 The app is mounted from `src/ui/shell.js` (style + markup as strings): in the document on its own page, in
-a shadow root inside the Workbench tab, so ids and styles never clash. All sizes are `var(--r)`, the
-stage's unit, which `fitStage()` sets from the space the 16:9 stage gets (the window, or the tab).
+a shadow root inside the Workbench's Modules tab, so ids and styles never clash. All sizes are `var(--r)`,
+the stage's unit, which `fitStage()` sets from the space the 16:9 stage gets (the window, or the module).
 `startApp({mode, host})` in src/ui/main.js is the app; `$` (util.js) looks up ids in its root.
 
 A student loads a recipe exported from **EBL Workbench → Fab Studio** (`EBL_recipe.json`). The page
@@ -18,11 +20,12 @@ sweep the back gate and measure, with a finite-element model of the current unde
 
 ## Build and test
 
-    node build.js              → Graphene FET.html + graphene-fet.ebw-plugin.js (in 00 VSCODE\Graphene FET, and
-                                 the plugin file also in EBL Workbench\dist\plugins); esbuild as for the Workbench
-    Workbench gate G14 (source/test/g14-transport.js) runs test/run.mjs and the plugin inside the page.
+    node build.js              → Graphene FET.html + graphene-fet.ebw-module.js (in 00 VSCODE\Graphene FET, and
+                                 the module file also in EBL Workbench\dist\modules); esbuild as for the Workbench.
+                                 The Workbench's own build bundles the module into its page.
+    Workbench gate G14 (source/test/g14-graphene-fet.js) runs test/run.mjs and the module inside the page.
     node test/run.mjs          → physics, FEM and device-reader gates (27 checks)
-    node test/browser.mjs      → the built page in headless Chrome with real mouse input (18 checks)
+    node test/browser.mjs      → the built page in headless Chrome with real mouse input (26 checks)
     node test/probe-run.mjs <recipe.json> [chip]   → numbers for one sweep (timing, Dirac points, R₄/R₂)
 
 URL options (for screenshots and for teaching links): `example=two|hall`, `auto=1` (suggested
@@ -31,7 +34,7 @@ wiring), `run=1`, `view=top|3d|phi|j|n`, `chip=CODE`, and the teaching switches 
 
 ## Layout of the code
 
-    plugin.js              the Workbench plugin definition (tab Transport, kind analysis)
+    module.js              the Workbench module definition (label Graphene FET device, kind device)
     src/standalone.js      the stand-alone page
     src/ui/shell.js        the page's style and markup, fitStage()
     src/core/ebw.js        the door to EBL Workbench (fab engine, materials, 3D view): ../../../../src/…

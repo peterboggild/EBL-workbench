@@ -1,4 +1,4 @@
-// EBL Workbench — app shell: tabs, project files, autosave.
+// EBL Workbench — app shell: tabs (File I/O first, Modules last), project files, autosave.
 // Tabs not built yet say what they will hold.
 
 import { $, esc, initTips, toast, download, pickFile, store, openModal, readFile, busyStep, busyDone, BIG_FILE, numField, readNum } from './dom.js';
@@ -7,17 +7,17 @@ import { demoProject, makeProject, projectFromJSON, projectToJSON } from '../cor
 import { createPsfTab } from './psf/psftab.js';
 import { createExposureTab } from './exposure/exposuretab.js';
 import { createFabTab } from './fab/fabtab.js';
-import { createPluginHost, installGlobalRegistry } from '../plugins/host.js';
-import BUILTIN_PLUGINS from 'ebw:builtin-plugins';   // source/plugins.json, resolved by build.js
+import { createModuleHost, installGlobalRegistry } from '../modules/host.js';
+import BUILTIN_MODULES from 'ebw:builtin-modules';   // source/modules.json, resolved by build.js
 import { createAnalysisTab, ANALYSIS_CSS } from './analysis/analysistab.js';
 import { createResistsTab, RESISTS_CSS } from './resists/resiststab.js';
 import { applyCorrection, clearCorrection } from '../core/pec/pershape.js';
 import { installShortcutCard } from './shortcuts.js';
 import { installGdsIO } from './gdsio.js';
-import { installTutorials, addTutorials } from './tutorials.js';
+import { installTutorials, setModuleTutorials } from './tutorials.js';
 import { BACKEND, nativeCore } from './native.js';
 import { localBackend } from './local.js';
-import { installSettings, setPluginHost } from './settings.js';
+import { installSettings, setModuleHost } from './settings.js';
 import { installAssistant } from './ai/assistant.js';
 import { installFabAssistant } from './ai/fabassistant.js';
 
@@ -46,6 +46,8 @@ const app = {
 
 // ---------------------------------------------------------------- tabs
 function showTab(t) {
+  // a tab that is gone: a module's own tab from before the Modules tab (a saved session), else Pattern Studio
+  if (!document.getElementById('tab-' + t)) { const id = app.modules?.find(t); if (id) { app.modules.showModule(id); return; } t = 'layout'; }
   app.tab = t;
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
   document.querySelectorAll('.tab').forEach((s) => s.classList.toggle('active', s.id === 'tab-' + t));
@@ -54,8 +56,8 @@ function showTab(t) {
   if (t === 'resists') resistsTab.show();
   if (t === 'exposure') exposureTab.show();
   if (t === 'fab') fabTab.show();
-  app.plugins?.show(t);
   if (t === 'analysis') analysisTab.show();
+  if (t === 'modules') app.modules?.show();
 }
 app.showTab = showTab;
 
@@ -83,6 +85,10 @@ $('brand').addEventListener('click', (e) => { if (!e.target.closest('.pro')) sho
 $('brand').addEventListener('keydown', (e) => { if (e.key === 'Enter') showAbout(); });
 app.showAbout = showAbout;
 $('tabs').addEventListener('click', (e) => { const b = e.target.closest('button[data-tab]'); if (b) showTab(b.dataset.tab); });
+// the project's name in the title bar opens File I/O; File I/O's links open the tabs that have their own files
+$('fileName').addEventListener('click', () => showTab('file'));
+$('fileName').addEventListener('keydown', (e) => { if (e.key === 'Enter') showTab('file'); });
+for (const a of document.querySelectorAll('#tab-file [data-goto]')) a.addEventListener('click', (e) => { e.preventDefault(); showTab(a.dataset.goto); });
 
 // ---------------------------------------------------------------- placeholders for tabs not built yet
 const SOON = {};
@@ -99,7 +105,7 @@ function staleWriting(why) {
 // ---------------------------------------------------------------- project files
 // The whole working state, for Save and autosave (full = false: large rasters only if small).
 function collectSession(full = true) {
-  return { tab: app.tab, editor: editor.getSession(), psf: psfTab.getSession(), exposure: exposureTab.getSession(full), fab: fabTab.getSession() };
+  return { tab: app.tab === 'file' ? 'layout' : app.tab, module: modules.selected(), editor: editor.getSession(), psf: psfTab.getSession(), exposure: exposureTab.getSession(full), fab: fabTab.getSession() };
 }
 function snapshot(full) {
   app.project.view = editor.getView();
@@ -112,6 +118,7 @@ function applySession(s) {
   if (!s) return;
   try {
     editor.setSession(s.editor); psfTab.setSession(s.psf); exposureTab.setSession(s.exposure); fabTab.setSession(s.fab);
+    if (s.module) modules.select(s.module);
     if (s.tab) showTab(s.tab);
   } catch (e) { console.warn('session restore:', e); toast('Part of the saved session could not be restored (the layout and PSF are fine).'); }
 }
@@ -119,18 +126,23 @@ function applySession(s) {
 function setProject(p, name, { fit = true } = {}) {
   app.project = { library: p.library, psf: p.psf, view: p.view ?? null, settings: p.settings ?? {}, fab: p.fab ?? null, writing: p.writing ?? null };
   fabTab?.reset();
-  app.plugins?.resetAll();
+  app.modules?.resetAll();
   analysisTab?.reset();
   exposureTab?.reset();
   app.fileName = name;
   app.version++;
-  $('fileName').textContent = name || '';
+  showName();
   // a saved view wins when restoring a session; a freshly opened file is fitted to the window
   const useView = p.view && !fit;
   editor.loadProject(!useView && !p.session);
   if (useView || (p.session && p.view)) editor.setView(p.view);
   applySession(p.session);
+  if (app.tab === 'file') showTab('layout');      // New, Open, Demo or an import from File I/O: show what came in
   scheduleAutosave();
+}
+function showName() {
+  $('fileName').textContent = app.fileName || '';
+  $('fioName').textContent = !app.fileName ? 'a new project (not saved yet)' : app.fileName === 'demo' ? 'the demo pattern' : app.fileName;
 }
 
 $('btnNew').onclick = () => {
@@ -148,7 +160,7 @@ function saveAs(name) {
   const base = name.replace(/(\.ebw)?\.json$/i, '').trim() || 'project';
   const text = snapshot(true);
   download(`${base}.ebw.json`, text);
-  app.fileName = `${base}.ebw.json`; $('fileName').textContent = app.fileName;
+  app.fileName = `${base}.ebw.json`; showName();
   toast(`Saved <b>${esc(base)}.ebw.json</b> (${(text.length / 1024).toFixed(0)} kB) to your downloads — everything: layout, PSF and Monte Carlo result, corrections, Fab recipe, and every tab's settings.`, 6000);
   scheduleAutosave();
 }
@@ -192,7 +204,7 @@ function scheduleAutosave() {
   autosaveTimer = setTimeout(() => {
     let ok = false;
     try { ok = store.set(AUTOSAVE_KEY, JSON.stringify({ name: app.fileName, json: snapshot(false) })); } catch { ok = false; }
-    $('stSave').textContent = ok ? `autosaved ${new Date().toLocaleTimeString()}` : 'autosave unavailable — use Save';
+    $('stSave').textContent = $('fioSaved').textContent = ok ? `autosaved ${new Date().toLocaleTimeString()}` : 'autosave unavailable — use Save';
   }, 700);
 }
 
@@ -208,35 +220,38 @@ app.resists = resistsTab;
 const exposureTab = createExposureTab(app);
 app.exposure = exposureTab.client;
 const fabTab = createFabTab(app);
-app.fabSnapshot = (o) => fabTab.snapshot(o);   // for plugins (Graphene FET's Transport tab)
+app.fabSnapshot = (o) => fabTab.snapshot(o);   // for modules (Graphene FET device measures Fab Studio's device)
 const fabAi = installFabAssistant(app, fabTab);   // ✦ a process written in words, at the top of the flow column
-// plugins (machine- and application-specific modules, DESIGN §12): the built-in ones, then any kept in
-// this browser; each mounts its own tab. The Pro backend's plugins/ folder is read once it answers.
-const plugins = createPluginHost(app, Object.freeze({ $, esc, toast, download, pickFile, openModal, numField, readNum }));
-app.plugins = plugins;
-setPluginHost(plugins);
-for (const def of BUILTIN_PLUGINS) plugins.register(def, 'built in');
-installGlobalRegistry(plugins);
-plugins.loadKept();
-plugins.mountAll();
-addTutorials(plugins.tutorials());
+// modules (machine-, device- and application-specific, DESIGN §12): the built-in ones, then any kept in
+// this browser, all in the Modules tab (a dropdown picks one). The Pro backend's modules/ folder is read
+// once it answers; a file there with a built-in module's id replaces the built-in copy.
+const modules = createModuleHost(app, Object.freeze({ $, esc, toast, download, pickFile, openModal, numField, readNum }),
+  { select: $('moduleSel'), info: $('moduleInfo'), panes: $('modulePanes'), empty: $('moduleEmpty') });
+app.modules = modules;
+setModuleHost(modules);
+for (const def of BUILTIN_MODULES) modules.register(def, 'built in');
+installGlobalRegistry(modules);
+modules.loadKept();
+modules.mountAll();
+setModuleTutorials(modules.tutorials());
 { const css = document.createElement('style'); css.textContent = ANALYSIS_CSS; document.head.appendChild(css); }
-const analysisTab = createAnalysisTab(app, { psfTab, plugins });
+const analysisTab = createAnalysisTab(app, { psfTab, modules });
 installShortcutCard(app);                       // hold K: shortcuts of the tab in use
 const tutorials = installTutorials();            // green T beside each tab: that module's video tutorials
-plugins.onChange(() => { addTutorials(plugins.tutorials()); tutorials.refresh(); });
+modules.onChange(() => { setModuleTutorials(modules.tutorials()); tutorials.refresh(); });
 // served by the Pro backend: say so in the title bar (and how many threads its native core has)
 localBackend().then((h) => {
   if (!h) return;
   app.backendInfo = h;
   const brand = document.querySelector('.brand');
   if (brand && !brand.querySelector('.pro')) {
-    brand.insertAdjacentHTML('beforeend', ` <span class="pro" title="${h.core ? `Native core ${esc(String(h.core.version))}: Monte Carlo, short range, solve and KOH in C++ on ${h.core.threads} threads.` : 'The Pro backend runs the fractured correction; no native core was found, so it runs in JavaScript.'} The computer's memory (${h.memGB} GB) is available to the correction." style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:6px;background:#c0122b;color:#fff;font-size:11px;font-weight:700;letter-spacing:.04em;vertical-align:middle;">PRO${h.core ? ` · ${h.core.threads} threads` : ''}</span>`);
+    brand.classList.add('has-pro');
+    brand.insertAdjacentHTML('beforeend', `<span class="pro" title="${h.core ? `Native core ${esc(String(h.core.version))}: Monte Carlo, short range, solve and KOH in C++ on ${h.core.threads} threads.` : 'The Pro backend runs the fractured correction; no native core was found, so it runs in JavaScript.'} The computer's memory (${h.memGB} GB) is available to the correction.">PRO${h.core ? ` · ${h.core.threads} threads` : ''}</span>`);
   }
   document.title = 'EBL Workbench Pro';
-  plugins.loadFromFolder().then((n) => { if (n) toast(`${n} plugin${n > 1 ? 's' : ''} loaded from the plugins folder.`); });
+  modules.loadFromFolder().then((n) => { if (n) toast(`${n} module${n > 1 ? 's' : ''} loaded from the modules folder.`); });
 }).catch(() => {});
-window.__workbench = { app, editor, assistant, fabAi, psfTab, resistsTab, exposureTab, fabTab, plugins, get jeolTab() { return plugins.instance('jeol9500'); }, analysisTab, tutorials, BUILD, backend: BACKEND, native: nativeCore,     // inspection hook
+window.__workbench = { app, editor, assistant, fabAi, psfTab, resistsTab, exposureTab, fabTab, modules, showModule: (id) => modules.showModule(id), get jeolTab() { return modules.instance('jeol9500'); }, analysisTab, tutorials, BUILD, backend: BACKEND, native: nativeCore,     // inspection hook
   saveText: () => snapshot(true), openText: (text, name) => setProject(projectFromJSON(text), name) };
 // session-only changes (views, cut-line, 3D settings) do not trigger an autosave: save on leaving
 const saveNow = () => { try { store.set(AUTOSAVE_KEY, JSON.stringify({ name: app.fileName, json: snapshot(false) })); } catch { /* storage full or blocked */ } };

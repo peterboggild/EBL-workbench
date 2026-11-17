@@ -1,7 +1,7 @@
 // Graphene FET — the app. Four steps on the left (device, wiring, sweep, measure), the device and
 // its fields with the transfer curve and the bands in the middle, the physics on the right.
 // One code for two homes: startApp({mode: 'standalone'}) on its own page (standalone.js), and
-// startApp({mode: 'plugin', host}) inside the EBL Workbench tab of plugin graphene-fet (plugin.js),
+// startApp({mode: 'module', host}) inside EBL Workbench's Modules tab, as module graphene-fet (module.js),
 // where the device can come straight from Fab Studio's current flow.
 
 import { $, esc, si, fix, sci, toast, installTips, openModal, closeModal, download } from './util.js';
@@ -18,7 +18,7 @@ import EX_TWO from '../../examples/two-terminal.json';
 import EX_HALL from '../../examples/hall-bar.json';
 
 export function startApp(env = { mode: 'standalone' }) {
-const PLUGIN = env.mode === 'plugin';
+const MODULE = env.mode === 'module' || env.mode === 'plugin';
 const EXAMPLES = {
   two: { name: 'Two-terminal graphene device (SiO₂ back gate)', file: 'two-terminal.json', recipe: EX_TWO },
   hall: { name: 'Graphene bar with voltage arms (four-probe)', file: 'hall-bar.json', recipe: EX_HALL },
@@ -27,7 +27,7 @@ const EXAMPLES = {
 // ------------------------------------------------------------------ settings (teaching options)
 const SETTINGS_KEY = 'gfet-settings';
 const DEFAULTS = { allowReveal: true, showHelper: true, showBand: true, showMaps: true, breakdown: true, csvModel: false };
-const url = new URLSearchParams(PLUGIN ? '' : location.search);
+const url = new URLSearchParams(MODULE ? '' : location.search);
 let settings = { ...DEFAULTS };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch { /* private mode */ }
 const URLMAP = { reveal: 'allowReveal', helper: 'showHelper', band: 'showBand', maps: 'showMaps', breakdown: 'breakdown', csvmodel: 'csvModel' };
@@ -41,11 +41,12 @@ const app = {
   chipCode: '', chip: null, S: null,
   probes: {}, wiring: null, nsq: NaN,
   runs: [], runCount: 0, job: null, revealed: false, last: null, hoverRun: null,
+  pick: null,   // a point picked on the transfer curve: {run, i, map}; the maps show it instead of the live reading
 };
 
 const view = createDeviceView($('viewCanvas'), { onProbe: setProbe, onHover: (t) => { $('viewInfo').textContent = t || viewModeInfo(); } });
 const iso = createIso($('isoCanvas'));
-const tc = createTransferPlot($('tcCanvas'));
+const tc = createTransferPlot($('tcCanvas'), { onPick: (p) => pickPoint(p) });
 const band = createBandPlot($('bandCanvas'));
 let viewMode = 'top';
 
@@ -82,7 +83,8 @@ function loadFromFab() {
 }
 function buildFrom(state, flow, rec, name, origin) {
   const dev = extractDevice({ state }, flow);
-  Object.assign(app, { recipe: rec, recipeName: name, engine: { state }, origin, dev, fab: analyseFab(rec, dev), probes: {}, wiring: null, nsq: NaN, runs: [], revealed: false, last: null });
+  Object.assign(app, { recipe: rec, recipeName: name, engine: { state }, origin, dev, fab: analyseFab(rec, dev), probes: {}, wiring: null, nsq: NaN, runs: [], revealed: false, last: null, pick: null });
+  forgetCleared();
   $('fileName').textContent = name;
   view.setDevice(dev);
   iso.setState(state); iso.invalidate?.();
@@ -92,10 +94,10 @@ function buildFrom(state, flow, rec, name, origin) {
   if (dev.safeGateV) { const v = Math.floor(Math.min(dev.safeGateV * 0.67, 30)); $('swStart').value = -v; $('swStop').value = v; }
   renderProbes(); renderAll(); fabStaleNote();
 }
-// plugin: has Fab Studio changed since this device was taken from it? Say so; never rebuild unasked
+// module: has Fab Studio changed since this device was taken from it? Say so; never rebuild unasked
 function fabStaleNote() {
   const el = $('fabStale'); if (!el) return;
-  if (!PLUGIN) { el.innerHTML = ''; return; }
+  if (!MODULE) { el.innerHTML = ''; return; }
   const snap = env.host?.fabSnapshot?.({ peek: true });
   const stale = app.origin?.source === 'fab' && snap && snap.version !== app.origin.version;
   const none = !app.dev && snap && snap.recipe.steps.length;
@@ -267,8 +269,8 @@ function startRun() {
     return;
   }
   const sw = sweepParams(), pts = sweepSchedule(sw);
-  const run = { id: ++app.runCount, color: RUN_COLORS[(app.runCount - 1) % RUN_COLORS.length], chip: app.chipCode, sw, bias: bias(), probes: JSON.parse(JSON.stringify(app.probes)), electrodes: Object.fromEntries(PROBES.filter((k) => app.probes[k]).map((k) => [k, app.dev.electrodes[app.probes[k].e]?.name])), nsq: app.nsq, pts: [], show: true, t0: app.S.t };
-  app.runs.push(run);
+  const run = { id: ++app.runCount, color: RUN_COLORS[(app.runCount - 1) % RUN_COLORS.length], chip: app.chipCode, sw, bias: bias(), probes: JSON.parse(JSON.stringify(app.probes)), electrodes: Object.fromEntries(PROBES.filter((k) => app.probes[k]).map((k) => [k, app.dev.electrodes[app.probes[k].e]?.name])), nsq: app.nsq, pts: [], show: true, t0: app.S.t, S: app.S };
+  forgetCleared(); unpick(); app.runs.push(run);
   app.job = { run, pts, i: -1, paused: false, simDebt: 0, lastWall: performance.now(), holdLeft: sw.preHold };
   // the gate goes to the start voltage (ramped at the sweep rate, not recorded)
   app.S.hold(sw.start, Math.abs(sw.start - app.S.Vg) / Math.max(1e-6, sw.step / sw.dwell));
@@ -296,7 +298,7 @@ function tick() {
     S.hold(p.Vg, sw.dwell); J.simDebt -= sw.dwell;
     if (S.broken) { breakdown(p.Vg); return; }
     const r = S.read(app.wiring, J.run.bias);
-    J.run.pts.push({ ...p, t: S.t - J.run.t0, I: r.I, Vsd: r.Vsd, V12: r.V12, IG: r.IG, bd: r.state, comp: r.inCompliance, nCh: r.nCh, EF: r.EFch, VD: r.VD });
+    J.run.pts.push({ ...p, t: S.t - J.run.t0, I: r.I, Vsd: r.Vsd, V12: r.V12, IG: r.IG, bd: r.state, comp: r.inCompliance, nCh: r.nCh, EF: r.EFch, VD: r.VD, nT: r.nT, gLeak: r.gLeak });
     if (r.state === 'soft' && app.bdSeen === 'intact') { app.bdSeen = 'soft'; J.run.softAt = p.Vg; toast(`Soft breakdown at ${p.Vg.toFixed(1)} V: the gate dielectric leaks (I_G = ${si(r.IG, 'A')}). The run goes on; rebuild the sample for clean data.`, 6000); chipState(); }
     app.last = { ...r, Vg: p.Vg, run: J.run };
     did++;
@@ -349,8 +351,8 @@ function singleRead() {
   if (app.S.broken) { app.job = { run: { id: '—' } }; breakdown(Vg); return; }
   const r = app.S.read(app.wiring, bias());
   let run = app.runs.find((x) => x.single && x.chip === app.chipCode);
-  if (!run) { run = { id: ++app.runCount, single: true, color: RUN_COLORS[(app.runCount - 1) % RUN_COLORS.length], chip: app.chipCode, bias: bias(), probes: JSON.parse(JSON.stringify(app.probes)), electrodes: {}, nsq: app.nsq, pts: [], show: true, t0: app.S.t, sw: null }; app.runs.push(run); }
-  run.pts.push({ Vg, dir: 1, sweep: run.pts.length + 1, t: app.S.t - run.t0, I: r.I, Vsd: r.Vsd, V12: r.V12, IG: r.IG, bd: r.state, comp: r.inCompliance, nCh: r.nCh, EF: r.EFch, VD: r.VD });
+  if (!run) { run = { id: ++app.runCount, single: true, color: RUN_COLORS[(app.runCount - 1) % RUN_COLORS.length], chip: app.chipCode, bias: bias(), probes: JSON.parse(JSON.stringify(app.probes)), electrodes: {}, nsq: app.nsq, pts: [], show: true, t0: app.S.t, sw: null, S: app.S }; forgetCleared(); app.runs.push(run); }
+  run.pts.push({ Vg, dir: 1, sweep: run.pts.length + 1, t: app.S.t - run.t0, I: r.I, Vsd: r.Vsd, V12: r.V12, IG: r.IG, bd: r.state, comp: r.inCompliance, nCh: r.nCh, EF: r.EFch, VD: r.VD, nT: r.nT, gLeak: r.gLeak });
   if (r.state === 'soft' && app.bdSeen === 'intact') { app.bdSeen = 'soft'; toast(`Soft breakdown at ${Vg.toFixed(1)} V: the gate dielectric leaks. Rebuild the sample for clean data.`, 6000); }
   app.last = { ...r, Vg, run };
   renderRuns(); renderAll();
@@ -366,7 +368,7 @@ const status = (t) => { $('runStatus').textContent = t; };
 function renderRuns() {
   $('runs').innerHTML = app.runs.map((r, i) => `<div class="run"><input type="checkbox" data-show="${i}" ${r.show ? 'checked' : ''} title="Show this run"><span class="row" style="gap:.35rem;flex-wrap:nowrap;min-width:0;"><span class="sw" style="background:${r.color}"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Run ${r.id} · ${r.single ? `${r.pts.length} single reading${r.pts.length === 1 ? '' : 's'}` : `${r.sw.start}→${r.sw.stop} V, ${r.sw.sweeps}×`} · chip ${r.chip}</span></span><span class="hint">${r.pts.length} pts</span><span class="x" data-del="${i}" title="Delete this run">✕</span></div>`).join('');
   for (const c of $('runs').querySelectorAll('[data-show]')) c.onchange = () => { app.runs[+c.dataset.show].show = c.checked; renderPlots(); };
-  for (const x of $('runs').querySelectorAll('[data-del]')) x.onclick = () => { const r = app.runs[+x.dataset.del]; if (app.job && app.job.run === r) return; app.runs.splice(+x.dataset.del, 1); renderRuns(); renderPlots(); };
+  for (const x of $('runs').querySelectorAll('[data-del]')) x.onclick = () => { const r = app.runs[+x.dataset.del]; if (app.job && app.job.run === r) return; if (app.pick?.run === r) app.pick = null; app.runs.splice(+x.dataset.del, 1); renderRuns(); renderAll(); };
 }
 
 // ------------------------------------------------------------------ plots
@@ -387,11 +389,11 @@ function renderPlots() {
   $('unitSel').disabled = qty === 'R2' || qty === 'R4' || qty === 'IG';
   const G = unit === 'g0' ? '4e²/h' : 'µS';
   const yLabel = { G2: `G (${G})`, R2: 'R (kΩ)', G4: `G₄ₚ (${G})`, R4: 'R₄ₚ (kΩ)', S2: `σ (${G})`, IG: '|I_G| (nA)' }[qty];
-  const series = app.runs.filter((r) => r.show).map((r) => ({ color: r.color, label: `Run ${r.id}`, single: r.single, pts: r.pts.map((p) => ({ Vg: p.Vg, dir: p.dir, sweep: p.sweep, y: qtyOf(p, r, qty, unit) })) }));
+  const series = app.runs.filter((r) => r.show).map((r) => ({ run: r, color: r.color, label: `Run ${r.id}`, single: r.single, pts: r.pts.map((p, i) => ({ i, Vg: p.Vg, dir: p.dir, sweep: p.sweep, y: qtyOf(p, r, qty, unit) })) }));
   const fmt = (v) => (qty === 'IG' ? `${v.toPrecision(3)} nA` : qty[0] === 'R' ? `${v.toPrecision(4)} kΩ` : `${v.toPrecision(4)} ${G}`);
   const ref = qty === 'S2' ? { y: unit === 'g0' ? 1 : G0_4 * 1e6, label: 'σ_min ≈ 4e²/h' } : null;
   const sw = sweepParams();
-  tc.set({ series, yLabel, fmt, ref, xr: [Math.min(sw.start, sw.stop), Math.max(sw.start, sw.stop)] });
+  tc.set({ series, pick: app.pick && { run: app.pick.run, i: app.pick.i }, yLabel, fmt, ref, xr: [Math.min(sw.start, sw.stop), Math.max(sw.start, sw.stop)] });
   const any = series.some((s) => s.pts.some((p) => Number.isFinite(p.y)));
   $('tcMsg').hidden = any;
   $('tcMsg').textContent = !app.runs.length ? 'No measurement yet.' : (qty === 'G4' || qty === 'R4') && !any ? 'No voltmeter reading: place V1 and V2.' : qty === 'S2' && !any ? 'L/W unknown: place S and D.' : 'No measurement shown.';
@@ -421,15 +423,36 @@ function setViewMode(m) {
   if (is3d) { iso.draw(); } else { view.setMode(m); pushField(); }
   $('viewInfo').textContent = viewModeInfo();
 }
+// a click on the transfer curve: that reading's maps. They are not stored but solved again (a few ms): the
+// sheet at that point's gate voltage and trapped charge, on the chip and with the wiring of its run.
+function pickPoint(sel) {
+  const run = sel?.run, p = run?.pts[sel.i];
+  if (!p) return;
+  if (!settings.showMaps) { toast('The field maps are switched off in Settings.'); return; }
+  if (p.bd === 'hard' || !run.S) { toast('No maps for this reading: the chip was dead (hard breakdown).'); return; }
+  const ok = {}; for (const k of PROBES) if (run.probes[k] && run.probes[k].e >= 0) ok[k] = run.probes[k];
+  const map = run.S.mapAt(p.Vg, p.nT, p.gLeak || 0, run.S.wire(ok));
+  if (!map) { toast('No maps for this reading.'); return; }
+  app.pick = { run, i: sel.i, map };
+  if (viewMode === 'top' || viewMode === '3d') setViewMode('phi'); else { pushField(); $('viewInfo').textContent = viewModeInfo(); }
+  renderPlots();
+}
+function unpick() {
+  if (!app.pick) return;
+  app.pick = null; pushField(); $('viewInfo').textContent = viewModeInfo(); renderPlots();
+}
 function viewModeInfo() {
   if (!app.dev) return '';
   const L = app.S?.last;
   if (viewMode === '3d') return 'drag to rotate, scroll to zoom';
   if (viewMode === 'top') return `${app.dev.electrodes.length} electrodes · FEM mesh ${app.dev.W} × ${app.dev.D} elements of ${app.dev.h} nm`;
+  if (app.pick) { const { run, i, map } = app.pick, p = run.pts[i]; return `Run ${run.id}, point ${i + 1} of ${run.pts.length}: V_g = ${p.Vg.toFixed(2)} V${run.single ? '' : `, sweep ${p.sweep} ${p.dir < 0 ? 'back' : 'forward'}`} · solved again (${map.iters} CG iterations)`; }
   if (!L) return 'take a reading to see the fields';
   return `at V_g = ${L.Vg.toFixed(2)} V · FEM ${app.S.fem.n} unknowns, ${L.iters} CG iterations`;
 }
 function pushField() {
+  $('btnLive').hidden = !app.pick || viewMode === 'top' || viewMode === '3d';
+  if (app.pick) { const p = app.pick.run.pts[app.pick.i]; view.setField({ fem: app.pick.map.fem, sheet: app.pick.map.sheet, vScale: Math.abs(p.Vsd) || 1 }); return; }
   const S = app.S, L = S?.last, r = app.last;
   if (!S || !L || !r) { view.setField(null); return; }
   view.setField({ fem: S.fem, sheet: S.sheet, vScale: Math.abs(r.Vsd) || 1 });
@@ -677,20 +700,43 @@ $('btnRun').onclick = startRun;
 $('btnStop').onclick = stopRun;
 $('btnPause').onclick = () => { if (!app.job) return; app.job.paused = !app.job.paused; setRunButtons(); if (!app.job.paused) { app.job.lastWall = performance.now(); requestAnimationFrame(tick); } };
 $('btnOne').onclick = singleRead;
-$('btnClearRuns').onclick = () => { if (app.job) return; app.runs = []; app.last = null; renderRuns(); renderAll(); };
+// Clear the graph (both buttons): all runs go, numbering and colours start again. For a few seconds the
+// buttons offer Undo. Only the record is cleared: the chip keeps its trapped charge.
+function setClearButtons(undo) {   // (no module-level consts here: it can run before this point, from buildFrom)
+  const CLEAR_LABEL = { btnClearPlot: 'Clear', btnClearRuns: 'Clear runs' };
+  for (const id in CLEAR_LABEL) { $(id).textContent = undo ? '↶ Undo clear' : CLEAR_LABEL[id]; $(id).classList.toggle('undo', !!undo); }
+}
+function clearRuns() {
+  if (app.cleared) { undoClear(); return; }
+  if (app.job) { toast('Stop the run before clearing the graph.'); return; }
+  if (!app.runs.length) { toast('The graph is already empty.'); return; }
+  app.cleared = { runs: app.runs, runCount: app.runCount, last: app.last };
+  app.runs = []; app.runCount = 0; app.last = null; app.pick = null;
+  renderRuns(); renderAll(); setClearButtons(true);
+  clearTimeout(clearRuns._t); clearRuns._t = setTimeout(forgetCleared, 8000);
+}
+function undoClear() {
+  const c = app.cleared; forgetCleared();
+  if (!c || app.job || app.runs.length) return;   // something new was measured meanwhile: keep it
+  Object.assign(app, { runs: c.runs, runCount: c.runCount, last: c.last });
+  renderRuns(); renderAll();
+}
+function forgetCleared() { clearTimeout(clearRuns._t); app.cleared = null; setClearButtons(false); }
+$('btnClearPlot').onclick = clearRuns; $('btnClearRuns').onclick = clearRuns;
 $('btnExport').onclick = exportCsv; $('btnExport2').onclick = exportCsv;
 $('btnSettings').onclick = openSettings;
 $('btnHelp').onclick = openHelp; $('brand').onclick = openHelp;
 $('qtySel').onchange = renderPlots; $('unitSel').onchange = renderPlots;
 for (const b of $('viewSeg').querySelectorAll('button')) b.onclick = () => setViewMode(b.dataset.v);
+$('btnLive').onclick = unpick;
 $('showMesh').onchange = () => view.setMesh($('showMesh').checked);
-window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { view.setPlacing(null); renderProbes(); closeModal(); } });
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { view.setPlacing(null); renderProbes(); closeModal(); unpick(); } });
 let rz = 0;
 window.addEventListener('resize', () => { cancelAnimationFrame(rz); rz = requestAnimationFrame(() => { view.draw(); tc.draw(); band.draw(); if (viewMode === '3d') iso.draw(); }); });
 
 syncBiasLabels(false);
 renderProbes(); applySettings();
-if (PLUGIN) {
+if (MODULE) {
   $('btnFromFab').hidden = false;
   $('brand').innerHTML = 'Graphene FET <small>transport lab · in EBL Workbench</small>';
   $('viewMsg').textContent = 'Take the device from Fab Studio (button above), load a recipe, or pick an example.';
@@ -705,9 +751,9 @@ if (PLUGIN) {
   if (url.get('physScroll')) setTimeout(() => { $('physCol').scrollTop = 1e5; if (url.get('reveal1') === '1') { app.revealed = true; renderHidden(); $('physCol').scrollTop = 1e5; } }, +url.get('physScroll'));
 }
 const redraw = () => { view.draw(); tc.draw(); band.draw(); if (viewMode === '3d') iso.draw(); };
-const api = { app, settings, loadRecipe, loadFromFab, autoWire, startRun, setViewMode, newChip, redraw,
-  // the plugin's tab became visible: take Fab Studio's device the first time, else only say if it changed
-  show() { if (PLUGIN && !app.dev) { const snap = env.host?.fabSnapshot?.({ peek: true }); if (snap && snap.recipe.steps.length && snap.state?.D >= 3) loadFromFab(); } fabStaleNote(); requestAnimationFrame(redraw); } };
+const api = { app, settings, loadRecipe, loadFromFab, autoWire, startRun, setViewMode, newChip, redraw, pick: pickPoint, unpick, locatePoint: (run, i) => tc.locate(run, i),
+  // the module became visible: take Fab Studio's device the first time, else only say if it changed
+  show() { if (MODULE && !app.dev) { const snap = env.host?.fabSnapshot?.({ peek: true }); if (snap && snap.recipe.steps.length && snap.state?.D >= 3) loadFromFab(); } fabStaleNote(); requestAnimationFrame(redraw); } };
 window.__gfet = api;
 return api;
 }

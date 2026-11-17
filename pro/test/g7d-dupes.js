@@ -64,7 +64,7 @@ else {
   const shapes = `Object.values(__workbench.app.project.library.cells).reduce((t, c) => t + c.shapes.length, 0)`;
   const title = `document.querySelector('#modal h2')?.textContent`;
   const importIt = async () => {
-    await page.clickEl('#btnImportGds');
+    await page.clickEl('#tabs button[data-tab="file"]'); await page.clickEl('#btnImportGds');
     const doc = await page.send('DOM.getDocument', { depth: 1 });
     const { nodeId } = await page.send('DOM.querySelector', { nodeId: doc.root.nodeId, selector: '#fileInput' });
     await page.send('DOM.setFileInputFiles', { nodeId, files: [FILE] });

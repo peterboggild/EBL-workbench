@@ -55,6 +55,29 @@ try {
   check('Reveal shows the chip parameters after a run', await p.eval(`!document.querySelector('#hiddenCard td.v.locked')`));
   check('the readout shows the field in the dielectric and the gate current', await p.eval(`/E in SiO₂/.test(document.getElementById('readout').textContent) && /I_G/.test(document.getElementById('readout').textContent)`));
   check('the device panel lists the breakdown field', await p.eval(`/E_bd SiO₂/.test(document.getElementById('devInfo').textContent)`));
+  await p.clickEl('#btnClearPlot'); await sleep(150);
+  check('Clear empties the graph and offers Undo', await p.eval(`window.__gfet.app.runs.length === 0 && !document.getElementById('tcMsg').hidden && /Undo/.test(document.getElementById('btnClearPlot').textContent) && /Undo/.test(document.getElementById('btnClearRuns').textContent)`));
+  await p.clickEl('#btnClearPlot'); await sleep(150);
+  check('… and Undo brings the runs back', await p.eval(`window.__gfet.app.runs.length === 1 && window.__gfet.app.runs[0].pts.length === 61 && document.getElementById('tcMsg').hidden && document.getElementById('btnClearPlot').textContent === 'Clear'`));
+  // the maps of a picked point: solved again, the same as the live maps for the last reading
+  const same = JSON.parse(await p.eval(`(() => { const G = window.__gfet, A = G.app, live = new Float64Array(A.S.fem.x), run = A.runs[0];
+    G.pick({ run, i: run.pts.length - 1 });
+    const x = A.pick.map.fem.x; let d = 0, top = 0; for (let k = 0; k < x.length; k++) { d = Math.max(d, Math.abs(x[k] - live[k])); top = Math.max(top, Math.abs(live[k])); }
+    let moved = 0; for (let k = 0; k < x.length; k++) moved = Math.max(moved, Math.abs(A.S.fem.x[k] - live[k]));
+    return JSON.stringify({ d, top, moved }); })()`));
+  check('a picked point\'s maps, solved again, match the live maps of that reading', same.d < 1e-4 * same.top, JSON.stringify(same));
+  check('… and solving them leaves the live solution untouched', same.moved === 0);
+  await p.eval(`window.__gfet.unpick(); window.__gfet.setViewMode('top')`);
+  const at = JSON.parse(await p.eval(`JSON.stringify(window.__gfet.locatePoint(window.__gfet.app.runs[0], 15))`));
+  await p.mouse('mouseMoved', at.x, at.y, { buttons: 0 }); await p.mouse('mousePressed', at.x, at.y); await p.mouse('mouseReleased', at.x, at.y); await sleep(200);
+  check('a click on the curve shows that point\'s potential map', await p.eval(`window.__gfet.app.pick?.i === 15 && document.querySelector('#viewSeg .on').dataset.v === 'phi' && /point 16 of 61/.test(document.getElementById('viewInfo').textContent) && !document.getElementById('btnLive').hidden`), await p.eval(`document.getElementById('viewInfo').textContent`));
+  await p.clickEl('#viewSeg [data-v="j"]'); await sleep(150);
+  check('… and its current map', await p.eval(`/point 16 of 61/.test(document.getElementById('viewInfo').textContent)`));
+  const differ = await p.eval(`(() => { const G = window.__gfet, run = G.app.runs[0], a = G.app.pick.map.sheet.sig.slice(); G.pick({ run, i: 0 }); const b = G.app.pick.map.sheet.sig; let d = 0; for (let k = 0; k < a.length; k++) d = Math.max(d, Math.abs(a[k] - b[k])); return d > 0; })()`);
+  check('another point gives other maps', differ);
+  await p.clickEl('#btnLive'); await sleep(150);
+  check('● Live goes back to the latest reading', await p.eval(`!window.__gfet.app.pick && document.getElementById('btnLive').hidden && !/point/.test(document.getElementById('viewInfo').textContent)`));
+  await p.clickEl('#viewSeg [data-v="top"]');
 
   // a chip that breaks hard (code DDDD breaks at ≈ 90 V): sweep past it
   await p.eval(`window.__gfet.newChip('DDDD')`); await sleep(200);

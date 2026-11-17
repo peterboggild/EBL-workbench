@@ -1271,7 +1271,7 @@ export function createFabTab(app) {
     if (o.view === '3d' || o.view === 'cross') setView(o.view);
     renderFlow();
   }
-  // the device as it stands, for plugins (Graphene FET): the voxel grid (a copy, unless peek), the flow
+  // the device as it stands, for modules (Graphene FET device): the voxel grid (a copy, unless peek), the flow
   // with each step's outcome, the recipe, and a version that changes with every edit
   function snapshot({ peek = false } = {}) {
     const s = eng.state;

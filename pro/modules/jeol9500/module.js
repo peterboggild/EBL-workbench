@@ -1,10 +1,10 @@
-// Plugin jeol9500: the JEOL JBX-9500FS at DTU Nanolab (machine-specific module, amber tab).
+// Module jeol9500: the JEOL JBX-9500FS at DTU Nanolab (a machine module, in the Modules tab).
 // Plans one write of the Workbench's pattern: beam condition, write time (JEOL's time model fitted to its
 // wrtest estimates), dose ranks (MODULAT), the jobdeck (.jdf) and schedule (.sdf). Data: profile.js;
 // physics and file formats: plan.js; the tab: tab.js. Author of the machine data: Francisca D'Rozario.
 //
-// Built into the standard page (source/plugins.json); `node build.js --plugin jeol9500` makes it a
-// stand-alone plugin file as well.
+// Built into the page (source/modules.json); `node build.js --module jeol9500` makes it a stand-alone
+// module file as well (jeol9500.ebw-module.js), e.g. for Pro's modules folder.
 
 import { mountJeolTab, JEOL_CSS } from './tab.js';
 
@@ -18,7 +18,9 @@ export default {
   kind: 'machine',
   description: 'Plan a write on the JEOL JBX-9500FS at DTU Nanolab: beam current, write time, dose ranks and the job files.',
   author: "Francisca D'Rozario, Peter Bøggild (2DPHYS, DTU)",
-  tab: { id: 'jeol', label: 'JEOL 9500', title: 'Machine-specific module: plan a write on the JEOL JBX-9500FS at DTU Nanolab — write time, dose ranks, job files' },
+  label: 'JEOL 9500',
+  title: 'Plan a write on the JEOL JBX-9500FS at DTU Nanolab — write time, dose ranks, job files',
+  oldTabs: ['jeol'],
   css: JEOL_CSS,
   projectKey: 'jeol',
   tutorials: [
@@ -28,8 +30,8 @@ export default {
   ],
   // the Analysis tab's calibrated dose becomes RESIST, the absolute dose of the nominal
   doseTargets: [{
-    label: 'Use in JEOL tab', title: 'RESIST in the JEOL tab',
-    apply(host, dose) { host.data().baseDose = +dose.toPrecision(4); host.markDirty(); return `RESIST in the JEOL tab set to ${fmt(dose)} µC/cm² (the absolute dose of the nominal).`; },
+    label: 'Use in JEOL 9500', title: 'RESIST in the JEOL 9500 module',
+    apply(host, dose) { host.data().baseDose = +dose.toPrecision(4); host.markDirty(); return `RESIST in the JEOL 9500 module set to ${fmt(dose)} µC/cm² (the absolute dose of the nominal).`; },
   }],
   mount: (host, root) => mountJeolTab(host, root),
 };

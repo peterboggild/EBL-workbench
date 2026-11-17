@@ -28,7 +28,7 @@ try {
 
   section('Import a Beamfox-corrected GDS with its dose table');
   await ev(`window.confirm = () => true`);
-  await page.clickEl('#btnImportGds');
+  await page.clickEl('#tabs button[data-tab="file"]'); await page.clickEl('#btnImportGds');
   await setFile(path.join(FIX, 'ClewinTestpattern_pec.gds'));
   check('the import dialog summarises the file', await waitFor(`/3,322 BOUNDARY/.test(document.getElementById('gdsSum')?.textContent || '')`), await ev(`document.getElementById('gdsSum')?.textContent.slice(0, 120)`));
   await ev(`document.getElementById('gdsNom').value = 250`);
@@ -43,7 +43,7 @@ try {
 
   section('Export the layout as GDS');
   await ev(`window.__blobs = []; const o = URL.createObjectURL; URL.createObjectURL = (b) => { window.__blobs.push(b); return o(b); }`);
-  await page.clickEl('#btnExportGds');
+  await page.clickEl('#tabs button[data-tab="file"]'); await page.clickEl('#btnExportGds');
   check('classes mode disabled until there is writing data', await ev(`document.querySelector('#gdsMode option[value=classes]').disabled`));
   await ev(`document.getElementById('gdsName').value = 'roundtrip'`);
   await page.clickEl('#modalBack [data-primary]');

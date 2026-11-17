@@ -21,7 +21,8 @@ function axes(cx, box, xr, yr, xl, yl, fs, dpr, fmtY = (v) => +v.toPrecision(4))
 
 // ---------------------------------------------------------------- transfer curve
 // series: [{color, pts: [{Vg, y, dir, sweep}], label}], ref: optional horizontal line {y, label}
-export function createTransferPlot(canvas, { onHover } = {}) {
+// data.pick = {run, i}: a picked point, ringed (its series has run, its points i). onPick({run, i}) on a click.
+export function createTransferPlot(canvas, { onHover, onPick } = {}) {
   let data = { series: [], yLabel: '', ref: null, xr: null }, hover = null, map = null, live = null;
   function draw() {
     const { cx, w, h, dpr } = fitCanvas(canvas);
@@ -52,6 +53,13 @@ export function createTransferPlot(canvas, { onHover } = {}) {
       cx.setLineDash([]); cx.globalAlpha = 1;
       if (s.single) for (const p of s.pts) { cx.fillStyle = s.color; cx.beginPath(); cx.arc(A.X(p.Vg), A.Y(p.y), 3.2 * dpr, 0, 7); cx.fill(); }
     }
+    const pk = data.pick && data.series.find((s) => s.run === data.pick.run)?.pts.find((p) => p.i === data.pick.i);
+    if (pk && Number.isFinite(pk.y)) {
+      const px = A.X(pk.Vg), py = A.Y(pk.y);
+      cx.strokeStyle = 'rgba(17,24,39,0.45)'; cx.lineWidth = dpr; cx.setLineDash([2 * dpr, 3 * dpr]);
+      cx.beginPath(); cx.moveTo(px, box.y); cx.lineTo(px, box.y + box.h); cx.stroke(); cx.setLineDash([]);
+      cx.strokeStyle = '#111827'; cx.lineWidth = 2 * dpr; cx.beginPath(); cx.arc(px, py, 6.5 * dpr, 0, 7); cx.stroke();
+    }
     if (live && Number.isFinite(live.y)) { cx.fillStyle = live.color; cx.strokeStyle = '#fff'; cx.lineWidth = 2 * dpr; cx.beginPath(); cx.arc(A.X(live.Vg), A.Y(live.y), 4.5 * dpr, 0, 7); cx.fill(); cx.stroke(); }
     cx.restore();
     if (hover) {
@@ -64,16 +72,29 @@ export function createTransferPlot(canvas, { onHover } = {}) {
       cx.fillStyle = '#111'; cx.textAlign = 'left'; cx.textBaseline = 'middle'; cx.fillText(t, tx + fs * 0.5, box.y + fs * 1.05);
     }
   }
-  canvas.addEventListener('mousemove', (ev) => {
-    if (!map) return;
+  function nearest(ev) {
+    if (!map) return null;
     const r = canvas.getBoundingClientRect(), px = (ev.clientX - r.left) * (canvas.width / r.width), py = (ev.clientY - r.top) * (canvas.height / r.height);
     let best = null, bd = Infinity;
-    for (const s of data.series) for (const p of s.pts) { if (!Number.isFinite(p.y)) continue; const d = Math.hypot(map.X(p.Vg) - px, map.Y(p.y) - py); if (d < bd) { bd = d; best = { ...p, color: s.color, label: s.label }; } }
-    hover = best && bd < 40 ? { ...best, text: `${best.label} · V_g = ${best.Vg.toFixed(2)} V · ${data.fmt ? data.fmt(best.y) : best.y.toPrecision(4)}${best.dir < 0 ? ' (backward)' : ''}` } : null;
+    for (const s of data.series) for (const p of s.pts) { if (!Number.isFinite(p.y)) continue; const d = Math.hypot(map.X(p.Vg) - px, map.Y(p.y) - py); if (d < bd) { bd = d; best = { ...p, color: s.color, label: s.label, run: s.run }; } }
+    return best && bd < 40 ? best : null;
+  }
+  canvas.addEventListener('mousemove', (ev) => {
+    const best = nearest(ev);
+    hover = best ? { ...best, text: `${best.label} · V_g = ${best.Vg.toFixed(2)} V · ${data.fmt ? data.fmt(best.y) : best.y.toPrecision(4)}${best.dir < 0 ? ' (backward)' : ''}${onPick ? ' · click: its maps' : ''}` } : null;
+    canvas.style.cursor = best && onPick ? 'pointer' : '';
     draw(); onHover?.(hover);
   });
+  canvas.addEventListener('click', (ev) => { const best = nearest(ev); if (best && onPick) onPick({ run: best.run, i: best.i }); });
   canvas.addEventListener('mouseleave', () => { hover = null; draw(); });
-  return { set(d) { data = d; draw(); }, setLive(l) { live = l; }, draw };
+  // where a point is drawn, in client pixels (for tests): {x, y} or null
+  function locate(run, i) {
+    const p = map && data.series.find((s) => s.run === run)?.pts.find((q) => q.i === i);
+    if (!p || !Number.isFinite(p.y)) return null;
+    const r = canvas.getBoundingClientRect(), k = r.width / canvas.width;
+    return { x: r.left + map.X(p.Vg) * k, y: r.top + map.Y(p.y) * k };
+  }
+  return { set(d) { data = d; draw(); }, setLive(l) { live = l; }, draw, locate };
 }
 
 // ---------------------------------------------------------------- bands

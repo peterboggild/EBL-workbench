@@ -11,7 +11,7 @@
 //   GET  /api/ebw/hello      {app, version, cores, helpers, memGB, maxPoints, core: {version, supports, threads} | null}
 //   POST /api/ebw/core       body: wire {type, payload} → wire {ok, result} | {ok: false, error}  (the page's core)
 //   POST /api/ebw/fracture   body: wire {project, opts}; response: a stream of records
-//   GET  /api/ebw/plugins    {files: ['plugins/<name>.js', …]}  the plugin files beside the page (DESIGN §12)
+//   GET  /api/ebw/modules    {files: ['modules/<name>.js', …]}  the module files beside the page (DESIGN §12)
 //                            [u8 kind][u32 length][bytes]: 1 progress (JSON), 2 result (wire), 3 error (JSON)
 //                            closing the request cancels the run
 import http from 'node:http';
@@ -146,11 +146,11 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify({ app: 'ebw-desktop', version: VERSION, cores: CORES, helpers: HELPERS, memGB: +(MEM / 2 ** 30).toFixed(1), maxPoints: MAX_POINTS, running, core }));
     return;
   }
-  if (p === '/api/ebw/plugins') {
-    // every *.js in the plugins folder beside the page; the page loads and registers each (src/plugins/host.js)
-    const dir = path.join(ROOT, 'plugins');
+  if (p === '/api/ebw/modules') {
+    // every *.js in the modules folder beside the page; the page loads and registers each (src/modules/host.js)
+    const dir = path.join(ROOT, 'modules');
     let files = [];
-    try { files = fs.readdirSync(dir).filter((f) => /\.js$/i.test(f) && fs.statSync(path.join(dir, f)).isFile()).sort().map((f) => 'plugins/' + f); } catch { /* no plugins folder */ }
+    try { files = fs.readdirSync(dir).filter((f) => /\.js$/i.test(f) && fs.statSync(path.join(dir, f)).isFile()).sort().map((f) => 'modules/' + f); } catch { /* no modules folder */ }
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({ files }));
     return;

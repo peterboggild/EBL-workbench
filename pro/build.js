@@ -6,8 +6,9 @@
 //
 //   node build.js                       → ../EBL Workbench.html
 //   node build.js out1.html out2.html   → those files instead
-//   --plugins=a,b | --plugins=none      → these built-in plugins instead of plugins.json's list
-//   node build.js --plugin <id> [out]   → a stand-alone plugin file (default ../dist/plugins/<id>.ebw-plugin.js)
+//   --modules=a,b | --modules=none      → these built-in modules instead of modules.json's list
+//   node build.js --module <id> [out]   → a stand-alone module file (default ../dist/modules/<id>.ebw-module.js),
+//                                         for Settings → Modules → Load module file…, or Pro's modules folder
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -27,31 +28,33 @@ const esbuild = require('esbuild');
 
 const minify = !process.argv.includes('--dev');
 const argv = process.argv.slice(2);
-const pi = argv.indexOf('--plugin');
-// ---- plugins (DESIGN §12): the built-in list, bundled through a virtual module 'ebw:builtin-plugins'
-const pluginDir = (id) => path.join(here, 'plugins', id);
+const STAMP = new Date().toISOString().slice(0, 16).replace('T', ' ');
+const mi = argv.indexOf('--module');
+// ---- modules (DESIGN §12): the built-in list, bundled through a virtual module 'ebw:builtin-modules'.
+// The same module.js is built in here or, with --module, made into a file of its own (one IIFE).
+const moduleEntry = (id) => path.join(here, 'modules', id, 'module.js');
 const fwd = (p) => p.split(path.sep).join('/');
-const listArg = argv.find((a) => a.startsWith('--plugins='));
-const BUILTIN = listArg ? (listArg.slice(10) === 'none' ? [] : listArg.slice(10).split(',').filter(Boolean)) : JSON.parse(fs.readFileSync(path.join(here, 'plugins.json'), 'utf8')).builtin;
-for (const id of BUILTIN) if (!fs.existsSync(path.join(pluginDir(id), 'plugin.js'))) { console.error(`plugin ${id}: no ${path.join(pluginDir(id), 'plugin.js')}`); process.exit(1); }
-const builtinPlugins = {
-  name: 'ebw-builtin-plugins',
+const listArg = argv.find((a) => a.startsWith('--modules='));
+const BUILTIN = listArg ? (listArg.slice(10) === 'none' ? [] : listArg.slice(10).split(',').filter(Boolean)) : JSON.parse(fs.readFileSync(path.join(here, 'modules.json'), 'utf8')).builtin;
+for (const id of BUILTIN) if (!fs.existsSync(moduleEntry(id))) { console.error(`module ${id}: no ${moduleEntry(id)}`); process.exit(1); }
+const builtinModules = {
+  name: 'ebw-builtin-modules',
   setup(b) {
-    b.onResolve({ filter: /^ebw:builtin-plugins$/ }, () => ({ path: 'builtin-plugins', namespace: 'ebw' }));
+    b.onResolve({ filter: /^ebw:builtin-modules$/ }, () => ({ path: 'builtin-modules', namespace: 'ebw' }));
     b.onLoad({ filter: /.*/, namespace: 'ebw' }, () => ({
-      contents: BUILTIN.map((id, i) => `import p${i} from ${JSON.stringify(fwd(path.join(pluginDir(id), 'plugin.js')))};`).join('\n') + `\nexport default [${BUILTIN.map((_, i) => 'p' + i).join(', ')}];`,
+      contents: BUILTIN.map((id, i) => `import m${i} from ${JSON.stringify(fwd(moduleEntry(id)))};`).join('\n') + `\nexport default [${BUILTIN.map((_, i) => 'm' + i).join(', ')}];`,
       resolveDir: here, loader: 'js',
     }));
   },
 };
-if (pi >= 0) {
-  // a stand-alone plugin file: one IIFE that registers itself with the Workbench it is loaded into
-  const id = argv[pi + 1], out = argv[pi + 2] && !argv[pi + 2].startsWith('--') ? argv[pi + 2] : path.join(here, '..', 'dist', 'plugins', `${id}.ebw-plugin.js`);
-  if (!id || !fs.existsSync(path.join(pluginDir(id), 'plugin.js'))) { console.error(`usage: node build.js --plugin <id>  (one of: ${fs.readdirSync(path.join(here, 'plugins')).join(', ')})`); process.exit(1); }
+if (mi >= 0) {
+  const id = argv[mi + 1], out = argv[mi + 2] && !argv[mi + 2].startsWith('--') ? argv[mi + 2] : path.join(here, '..', 'dist', 'modules', `${id}.ebw-module.js`);
+  if (!id || !fs.existsSync(moduleEntry(id))) { console.error(`usage: node build.js --module <id>  (one of: ${fs.readdirSync(path.join(here, 'modules')).join(', ')})`); process.exit(1); }
   const r = esbuild.buildSync({
-    stdin: { contents: `import def from ${JSON.stringify(fwd(path.join(pluginDir(id), 'plugin.js')))};\n(globalThis.EBLWorkbench ? globalThis.EBLWorkbench.registerPlugin(def) : (globalThis.EBLWorkbenchPlugins = globalThis.EBLWorkbenchPlugins || []).push(def));`, resolveDir: here, loader: 'js' },
+    stdin: { contents: `import def from ${JSON.stringify(fwd(moduleEntry(id)))};\n(globalThis.EBLWorkbench ? (globalThis.EBLWorkbench.registerModule || globalThis.EBLWorkbench.registerPlugin)(def) : (globalThis.EBLWorkbenchModules = globalThis.EBLWorkbenchModules || []).push(def));`, resolveDir: here, loader: 'js' },
     bundle: true, format: 'iife', minify, target: ['es2020'], legalComments: 'none', nodePaths: MODULES, write: false, logLevel: 'warning',
-    banner: { js: `/* EBL Workbench plugin ${id} — built ${new Date().toISOString().slice(0, 16).replace('T', ' ')}. Load it in EBL Workbench: Settings → Plugins → Load plugin file…, or (Pro) put it in the plugins folder. */` },
+    define: { __BUILD_DATE__: JSON.stringify(STAMP) },
+    banner: { js: `/* EBL Workbench module ${id} — built ${STAMP}. Load it in EBL Workbench: Settings → Modules → Load module file…, or (Pro) put it in the modules folder. */` },
   });
   fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
   fs.writeFileSync(out, r.outputFiles[0].text);
@@ -63,7 +66,6 @@ const outs = argv.filter((a) => !a.startsWith('--'));
 // fallback; EBL Workbench/DSW-PLUGIN-PLAN.md). Built in the same run, with the same stamp.
 const dswOuts = process.argv.slice(2).filter((a) => a.startsWith('--dsw=')).map((a) => a.slice(6));
 if (!outs.length && !dswOuts.length) outs.push(path.join(here, '..', 'EBL Workbench.html'));
-const STAMP = new Date().toISOString().slice(0, 16).replace('T', ' ');
 
 // The exposure worker is bundled first and handed to the page as a string; the page starts it
 // from a Blob URL, which works from file:// as well.
@@ -82,7 +84,7 @@ async function page(backend) {
   const result = await esbuild.build({
     entryPoints: [path.join(here, 'src/ui/main.js')],
     bundle: true, format: 'iife', minify, target: ['es2020'], legalComments: 'none',
-    nodePaths: MODULES, write: false, logLevel: 'warning', plugins: [builtinPlugins],
+    nodePaths: MODULES, write: false, logLevel: 'warning', plugins: [builtinModules],
     define: {
       __BUILD_DATE__: JSON.stringify(STAMP),
       __BACKEND__: JSON.stringify(backend),

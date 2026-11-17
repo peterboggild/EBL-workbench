@@ -42,11 +42,15 @@ export const TUTORIALS = [
   { id: 'an-warnings', module: 'analysis', title: 'Warnings, common mistakes and pitfalls', warn: true, blurb: 'Only as good as its inputs: PSF, curve, development; reading widths; what calibration can tell.' },
   { id: 'an-print', module: 'analysis', title: 'Will it print? Probes, widths and dose to size', blurb: 'Probe the features, read the width against dose, the dose to size, the developed resist and the verdict.' },
   { id: 'an-window', module: 'analysis', title: 'One dose for everything: the process window', blurb: 'Dose windows, tolerance, the common window — before and after proximity correction.' },
-  { id: 'an-calibrate', module: 'analysis', title: 'Calibrate from your dose test', blurb: 'Measured widths fix the clearing dose and the backscatter ratio; hand the dose to the JEOL tab.' },
+  { id: 'an-calibrate', module: 'analysis', title: 'Calibrate from your dose test', blurb: 'Measured widths fix the clearing dose and the backscatter ratio; hand the dose to the JEOL 9500 module.' },
   { id: 'settings', module: '*', title: 'Important settings (all modules)', blurb: 'The settings you change most often, module by module.' },
 ];
-// plugins add their own (module = the plugin's tab id)
-export function addTutorials(list) { for (const t of list) if (!TUTORIALS.some((q) => q.id === t.id)) TUTORIALS.splice(TUTORIALS.length - 1, 0, t); }
+// the modules' own (module = 'modules': listed under the Modules tab, titled with the module's name);
+// replaced as a whole when modules are switched on or off
+export function setModuleTutorials(list) {
+  for (let i = TUTORIALS.length - 1; i >= 0; i--) if (TUTORIALS[i].module === 'modules') TUTORIALS.splice(i, 1);
+  for (const t of list) if (!TUTORIALS.some((q) => q.id === t.id)) TUTORIALS.splice(TUTORIALS.length - 1, 0, t);
+}
 export const tutorialFile = (t) => `${TUTORIAL_DIR}${t.id}.mp4`;
 export const tutorialsFor = (module) => TUTORIALS.filter((t) => t.module === module || t.module === '*').sort((a, b) => (b.warn ? 1 : 0) - (a.warn ? 1 : 0));
 
@@ -122,11 +126,11 @@ export function installTutorials() {
       b.onclick = () => { if (!b.disabled) play(t); };
     }
   }
-  // a T beside every tab that has tutorials (again when a plugin adds a tab later)
+  // a T beside every tab that has tutorials (again when modules are switched on or off)
   const attach = () => { for (const b of tabs.querySelectorAll('button[data-tab]')) {
-    const module = b.dataset.tab;
-    if (b.nextElementSibling?.classList.contains('tut-t')) continue;
-    if (!TUTORIALS.some((t) => t.module === module)) continue;
+    const module = b.dataset.tab, has = TUTORIALS.some((t) => t.module === module);
+    if (b.nextElementSibling?.classList.contains('tut-t')) { if (!has) b.nextElementSibling.remove(); continue; }
+    if (!has) continue;
     const t = document.createElement('span');
     t.className = 'tut-t'; t.textContent = 'T'; t.dataset.module = module; t.title = `Tutorials for ${b.textContent.trim()}`;
     t.setAttribute('role', 'button'); t.tabIndex = 0;

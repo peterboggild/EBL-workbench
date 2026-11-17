@@ -1,10 +1,10 @@
-// JEOL tab: a machine-specific module for the JBX-9500FS at DTU Nanolab. It plans one write of the
+// JEOL 9500: a machine module for the JBX-9500FS at DTU Nanolab. It plans one write of the
 // Workbench's pattern: beam condition, write time (JEOL's own time model, fitted to its wrtest
 // estimates), the dose ranks (MODULAT), and the jobdeck (.jdf) and schedule (.sdf) files. The
 // pattern file itself (.v30) is made by BEAMER from the Workbench's dose-class GDS.
 //
 // Settings live in project.settings.jeol, so they travel with the project file.
-// Part of the jeol9500 plugin: it sees the Workbench only through the plugin host (src/plugins/host.js).
+// Part of module jeol9500: it sees the Workbench only through the module host (src/modules/host.js).
 
 import { JBX9500_DTU } from './profile.js';
 import { patternStats, doseRanks, writeTime, currentSweep, jdfText, sdfText, checkPlan, parseWrtestCSV, fmtHMS } from './plan.js';
@@ -288,8 +288,8 @@ export function mountJeolTab(host, root) {
 }
 
 export const JEOL_CSS = `
-  #tab-jeol .panel { border-color:#efd8b4; }
-  #tab-jeol .section-title { color:#7a4a00; }
+  #module-jeol9500 .panel { border-color:#efd8b4; }
+  #module-jeol9500 .section-title { color:#7a4a00; }
   .jl-total span { font-size:28px; font-weight:700; letter-spacing:.01em; }
   .jl-total small { color:#555; margin-left:6px; }
   .jl-bar { display:flex; height:14px; border-radius:7px; overflow:hidden; margin-top:6px; background:#eee; }

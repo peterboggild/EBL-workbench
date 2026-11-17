@@ -1768,38 +1768,56 @@ writes a short operation list, a deterministic engine makes the geometry.
   flow (Discard replays it as it was). A step the simulator cannot run goes back to the model once.
 - Gates G1G 49, G1H 35, G12 47, G12B 44 (at three window sizes), G5AI 20. Not tested: a real API call
   (no key on this PC) — the stand-in model exercises everything but the network.
-## 12. Plugins (2026-11-16)
+## 12. Modules (2026-11-16; Modules tab and File I/O tab 2026-11-17)
 
-Machine- and application-specific modules are **plugins**: one definition object each, mounted by the
-plugin host (`src/plugins/host.js`) as a tab of their own. Peter's request: the JEOL tab was the pilot;
-Fab Studio stays built in (it is woven into Exposure, Resists, AI recipes and Graphene FET), behind
-its engine's own interface.
+Machine-, device- and application-specific parts of the Workbench are **modules**: one definition
+object each, mounted by the module host (`src/modules/host.js`) in the **Modules** tab (amber, last),
+where a dropdown (grouped by kind: Machines, Devices, …) picks the one shown. Peter's requests: the
+JEOL tab was the pilot (2026-11-16); one Modules tab instead of a tab per module, "Modules" as the name
+everywhere, Standard and Pro running the same code, and the option to spin modules out as files for Pro
+(2026-11-17). Fab Studio and Resists stay core tabs (both are woven into Exposure, Analysis, AI recipes
+and the modules). Until 2026-11-17 these were "plugins" with a tab each; that code is renamed throughout.
 
-- **Where:** `source/plugins/<id>/plugin.js` (+ its own files). A plugin may import `src/core/**` (the
-  Workbench's core is its library; it is bundled into the plugin). It sees the running Workbench only
+- **Where:** `source/modules/<id>/module.js` (+ its own files). A module may import `src/core/**` (the
+  Workbench's core is its library; it is bundled into a module file). It sees the running Workbench only
   through the host API: `project() library() writing() data() version() nominalDose() isActive()
-  markDirty() showTab() exportGds()` and `ui` ($, esc, toast, download, pickFile, openModal,
-  numField, readNum).
-- **Definition (API 1):** `{id, apiVersion: 1, name, version, kind: 'machine'|'process'|'analysis',
-  description, author, tab: {id, label, title}, css, projectKey, tutorials, doseTargets, mount(host,
-  root) → {show, reset}}`. Machine tabs are amber and come after Analysis; others before Analysis.
+  markDirty() showTab() showModule(id) exportGds() fabSnapshot({peek})` and `ui` ($, esc, toast,
+  download, pickFile, openModal, numField, readNum). `isActive()`: the Modules tab is open on it.
+- **Definition (module API 1):** `{id, apiVersion: 1, name, label, title, version, kind:
+  'machine'|'device'|'process'|'analysis', description, author, css, projectKey, tutorials, doseTargets,
+  oldTabs, mount(host, root) → {show, reset}}`. root is the module's own `<div id="module-<id>">` in the
+  Modules tab (scope css to it). `oldTabs`: its tab ids from before the Modules tab — a saved session
+  that was on one opens Modules on the module. A definition with the old `tab: {id, label}` and a file
+  that calls `registerPlugin` still work.
 - **Saved data:** `project.settings[projectKey]` (JEOL: `settings.jeol`, as before, so old projects
-  open unchanged). The project file keeps it when the plugin is missing or switched off.
-- **Contributions:** tutorials (T beside the plugin's tab; videos in tutorial/videos/<id>.mp4) and
-  dose targets (a button each in Analysis → "Use in JEOL tab").
-- **Built in:** `source/plugins.json` lists the plugins bundled into the page (virtual module
-  `ebw:builtin-plugins` in build.js; `--plugins=a,b|none` overrides). Standard and Pro ship with
-  jeol9500.
-- **Stand-alone files:** `node build.js --plugin <id>` → `dist/plugins/<id>.ebw-plugin.js`, one IIFE
-  that calls `globalThis.EBLWorkbench.registerPlugin(def)`. Loaded at run time:
-  Standard (file://): ⚙ Settings → Plugins → Load plugin file… (kept in localStorage);
-  Pro: every `*.js` in the `plugins/` folder beside the page (`GET /api/ebw/plugins`).
-- **Settings → Plugins:** the list (origin, version, errors), on/off per browser, Remove for loaded files.
-- **Trust:** a plugin runs with full access to the page; the dialog says so. Only load trusted files.
-- **Gates:** G13 (22 checks: built-in JEOL, on/off, a page without plugins, a hand-loaded file,
-  project data surviving, the Pro folder); G8/G9/G9B/G10B updated to the plugin.
-- **graphene-fet** (2026-11-16): the Graphene FET transport lab, one source for two homes — the
-  stand-alone `Graphene FET.html` and a Transport tab (kind analysis). Its own build.js writes both. In
-  the tab the app runs in a shadow root (no id or style clashes) and takes the device from Fab Studio
-  through `host.fabSnapshot()` (the voxel grid itself, flow, recipe, version); a changed Fab flow is
-  announced with ↻, not redone. Not built in by default (plugins.json); gate G14 (14 checks).
+  open unchanged); the session saves the module shown (`session.module`). The project file keeps a
+  module's data when the module is missing or switched off.
+- **Contributions:** tutorials (the T beside Modules; titled "JEOL 9500 · …"; videos in
+  tutorial/videos/<id>.mp4) and dose targets (a button each in Analysis → "Use in JEOL 9500").
+- **Built in:** `source/modules.json` lists the modules bundled into the page (virtual module
+  `ebw:builtin-modules` in build.js; `--modules=a,b|none` overrides): jeol9500 and graphene-fet. Standard
+  and Pro ship the same page (Peter's option A), so the same modules.
+- **Module files:** `node build.js --module <id>` → `dist/modules/<id>.ebw-module.js`, one IIFE that
+  calls `globalThis.EBLWorkbench.registerModule(def)`. Loaded at run time: Standard (file://): ⚙ Settings
+  → Modules → Load module file… (kept in localStorage); Pro: every `*.js` in the `modules/` folder beside
+  the page (`GET /api/ebw/modules`).
+- **A file replaces the built-in copy** with the same id (a newer version, or a module spun out of the
+  page); Remove (or deleting the file in Pro) brings the built-in copy back; a second file with the same
+  id is refused. To spin a module out for Pro: ship its file in the package's modules folder (and, if it
+  should leave the page altogether, take it out of modules.json — the HTML version then loads it by hand).
+- **Settings → Modules:** the list (kind, origin, version, "replaces the built-in copy", errors), on/off
+  per browser, Remove for loaded files.
+- **Trust:** a module runs with full access to the page; the dialog says so. Only load trusted files.
+- **jeol9500:** the JEOL JBX-9500FS (DTU Nanolab), kind machine, label "JEOL 9500".
+- **graphene-fet:** the Graphene FET transport lab, kind device, label "Graphene FET device"; one source
+  for two homes — the stand-alone `00 VSCODE\Graphene FET\Graphene FET.html` and the module (its own
+  build.js writes both and the module file). In the Workbench the app runs in a shadow root (no id or style
+  clashes) and takes the device from Fab Studio through `host.fabSnapshot()` (the voxel grid itself, flow,
+  recipe, version); a changed Fab flow is announced with ↻, not redone. Built in since 2026-11-17.
+- **File I/O tab (2026-11-17):** New, Open, Save, Save as, Demo, Import GDS, Export GDS moved from the
+  title bar into a tab of their own (first); the title bar keeps the project's name (a click opens File
+  I/O) and ⚙. A project started or opened there is shown in Pattern Studio; a session is never saved on
+  File I/O. The Pro badge sits under the name. "Exposure" is labelled "Exposure & Proximity Studio" (tab id
+  unchanged).
+- **Gates:** G13 modules (38), G14 Graphene FET device (17), G15 File I/O tab (12); G5S, G7B, G7D, G8,
+  G9, G9B, G10B updated.

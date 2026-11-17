@@ -76,12 +76,13 @@ try {
   check('the 3D view comes back greyed with ↻ (no silent recompute)', await ev(`getComputedStyle(document.querySelector('#ex3Canvas').parentElement.querySelector('.stale-ov')).display === 'flex'`));
 
   section('Save as… button');
-  await page.clickEl('#btnSaveAs'); await page.sleep(200);
+  await page.clickEl('#tabs button[data-tab="file"]'); await page.clickEl('#btnSaveAs'); await page.sleep(200);
   await ev(`(() => { const e = document.querySelector('#saveName'); e.value = 'my resonator'; document.querySelector('#modal [data-primary]').click(); })()`);
   await page.sleep(300);
   check('Save as… asks for a name, saves "my resonator.ebw.json" and says what is in it', /my resonator\.ebw\.json/.test(await ev(`document.body.innerText`)) && (await ev(`${W}.app.fileName`)) === 'my resonator.ebw.json');
 
   section('Autosave (reload)');
+  await page.clickEl('#tabs button[data-tab="exposure"]'); await page.sleep(200);   // Save as… was in File I/O
   await ev(`${X}.state.line = { a: [1000, 2000], b: [3000, 4000] }`);
   await page.goto((process.env.EBW_URL || pathToFileURL(HTML).href));                 // pagehide autosaves the session-only change
   await page.sleep(1200);

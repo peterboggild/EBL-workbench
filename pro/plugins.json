@@ -1,4 +1,0 @@
-{
-  "_comment": "Plugins built into the page by build.js (source/plugins/<id>/plugin.js). Remove one here, or build with --plugins=a,b or --plugins=none, for a page without it; `node build.js --plugin <id>` makes a stand-alone plugin file (DESIGN.md §12).",
-  "builtin": ["jeol9500"]
-}
