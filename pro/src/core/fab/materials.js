@@ -134,3 +134,4 @@ export const ETCH_NOTES = {
   },
 };
 export const TRANSFER_MATERIALS = { GRAPHENE: 'Graphene', MOS2: 'MoS₂', HBN_GRAPHENE_HBN: 'hBN / graphene / hBN stack' };
+export const TRANSFER_FORMS = { flake: 'Flake', film: 'Continuous film' };

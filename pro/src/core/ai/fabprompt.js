@@ -27,7 +27,7 @@ STEP TYPES (thicknesses and depths in nm, times in s, temperatures in °C, doses
 - {"type":"etch_wet", "target": ..., "depth_nm": 50}      isotropic (e.g. BHF on SiO₂): undercuts the mask by the depth
 - {"type":"etch_koh", "concentration_percent": 30|40|50, "temp_c": 80, "time_s": 60}   anisotropic Si etch (crystal planes); mask with SiO₂ or Si₃N₄
 - {"type":"etch_sf6", "depth_nm": 15}                     etches MoS₂ / hBN 2D layers
-- {"type":"transfer_2d", "material": "GRAPHENE"|"MOS2"|"HBN_GRAPHENE_HBN", "flake_size_nm": 140, "layer_nm": 1}
+- {"type":"transfer_2d", "material": "GRAPHENE"|"MOS2"|"HBN_GRAPHENE_HBN", "form": "flake"|"film", "flake_size_nm": 140, "layer_nm": 1}   "flake": an exfoliated square flake centred on the sample; "film": a continuous (CVD) film over the whole sample, edge to edge (flake_size_nm is then ignored); pattern a film with descum (graphene) or etch_sf6 (MoS₂ / hBN)
 RESIST and DEVELOPER: use the keys listed in the context. Develop names the resist that was spun. A bilayer (e.g. PMMA 50K under PMMA 950K) is two spin steps; one develop step per resist, or one for the top resist when the same developer clears both.
 
 GOOD PRACTICE

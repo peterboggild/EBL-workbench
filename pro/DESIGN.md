@@ -1846,3 +1846,19 @@ and the modules). Until 2026-11-17 these were "plugins" with a tab each; that co
   height, so a see-through resist over a flake shows no false grid.
 - **Gates:** G16 layers (colour, padlock), G17 3D see-through, G18 overlaps (core), G19 overlaps and layers in the page.
 
+## 14. 2D transfer: flake or continuous film (2026-11-20)
+
+- The Transfer 2D material step has **Form**: `flake` (default; the standalone studio's square flake, centred,
+  laid column by column on the surface — voxel-identical to before, so G5 still compares with the original) or
+  `film` (`params.form = 'film'`): a continuous sheet over every column and slice of the sample ("the device area
+  edge to edge"), the thickness rule of the flake per material (hBN/graphene/hBN: three full films, no shrink or
+  twist). A film **drapes**: where the surface steps down between neighbouring columns (x) or slices (z), the lower
+  column is filled from the upper film level down to its own film, so a film over electrodes is one 6-connected
+  sheet (a flake breaks at every step edge). Real CVD films are wet- or dry-transferred or grown in place; the device
+  is then defined by etching the film (O₂ plasma for graphene, SF₆ for MoS₂ / hBN).
+- UI: Form select (Flake / Continuous film), the flake size hidden for a film, a note per material on how such a
+  film is made in practice; headline and flow card say "continuous film". AI recipe words: `"form": "flake"|"film"`
+  (synonyms film, continuous, sheet, CVD, wafer). The 2D FET module reads the channel from the voxels, so it needs
+  no change beyond its step label.
+- **Gate:** G20 (engine: coverage, connectivity over electrodes, flake unchanged, hBN stack order, patterning by
+  O₂ plasma; page: the form, the stored step, the flow text).

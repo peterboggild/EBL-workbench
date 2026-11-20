@@ -156,7 +156,7 @@ function stepLabel(f) {
   const p = f.params || {};
   switch (f.type) {
     case 'deposit': return `Deposit ${MAT_NAMES[{ AU: 25, CR: 26, AL: 27, SIO2: 5, SI3N4: 6, POLYSI: 4, HFO2: 40, TIO2: 41 }[p.material]] || p.material} ${p.thickness} nm (${p.method})`;
-    case 'transfer_2d': return `Transfer ${p.material === 'HBN_GRAPHENE_HBN' ? 'hBN/graphene/hBN' : p.material === 'MOS2' ? 'MoS₂' : 'graphene'}, ${p.flakeSize} nm flake`;
+    case 'transfer_2d': return `Transfer ${p.material === 'HBN_GRAPHENE_HBN' ? 'hBN/graphene/hBN' : p.material === 'MOS2' ? 'MoS₂' : 'graphene'}, ${p.form === 'film' ? 'continuous film' : p.flakeSize + ' nm flake'}`;
     case 'spinresist': return `Spin ${p.resist} ${p.thickness} nm`;
     case 'expose': return `Expose (EBL)${p.maskShapes ? `, ${p.maskShapes.length} shapes` : ''}`;
     case 'develop': return `Develop ${p.targetResist || ''} ${p.devTime || ''} s`;

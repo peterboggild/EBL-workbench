@@ -8,7 +8,7 @@
 import { $, esc, toast, download, pickFile, openModal, readNum, numField, modalOpen } from '../dom.js';
 import { createFabEngine, autoVoxelNm, MAX_SLICES } from '../../core/fab/engine.js';
 import { sampleFor, sampleForLine, doseMapsFromRaster, BUDGETS } from '../../core/fab/device.js';
-import { M, MAT_NAMES, MAT_COLOR, RESIST_PRESETS, RESIST_LABELS, DEVELOPERS, DEPOSIT_MATERIALS, ETCH_MATERIALS, ETCH_NOTES, TRANSFER_MATERIALS, MAT_MAP, isResist, LIBRARY_PRESETS, LEARNING_RESISTS, STUDIO_DEVELOPERS, FAB_LEVELS, presetOf } from '../../core/fab/materials.js';
+import { M, MAT_NAMES, MAT_COLOR, RESIST_PRESETS, RESIST_LABELS, DEVELOPERS, DEPOSIT_MATERIALS, ETCH_MATERIALS, ETCH_NOTES, TRANSFER_MATERIALS, TRANSFER_FORMS, MAT_MAP, isResist, LIBRARY_PRESETS, LEARNING_RESISTS, STUDIO_DEVELOPERS, FAB_LEVELS, presetOf } from '../../core/fab/materials.js';
 import { deviceAreas, isExposedPurpose } from '../../core/geom/library.js';
 import { makeResist, remainingFraction } from '../../core/physics/resist.js';
 import { calibrationOf, devDeviation, describeCal } from '../../core/physics/devcal.js';
@@ -390,7 +390,7 @@ export function createFabTab(app) {
   function paramsHtml(type, lvl = level()) {
     switch (type) {
       case 'deposit': return `<div class="three">${sel('fpMat', 'Material', DEPOSIT_MATERIALS)}${numField('fpThick', 'Thickness (nm)', 30, 1)}${sel('fpMethod', 'Method', { directional: 'Directional (evaporation)', conformal: 'Conformal (sputtering / CVD / ALD)' })}</div><div class="hint" id="fpMatNote" style="margin-top:4px;"></div>`;
-      case 'transfer_2d': return `<div class="three">${sel('fpTMat', 'Material', TRANSFER_MATERIALS)}${numField('fpTSize', 'Flake size (nm)', 140, 10)}${numField('fpTThick', 'Layer (nm)', 1, 1)}</div>`;
+      case 'transfer_2d': return `<div class="two">${sel('fpTForm', 'Form', TRANSFER_FORMS)}${sel('fpTMat', 'Material', TRANSFER_MATERIALS)}</div><div class="two" style="margin-top:4px;">${numField('fpTThick', 'Layer (nm)', 1, 1)}<div id="fpTSizeBox">${numField('fpTSize', 'Flake size (nm)', 140, 10)}</div></div><div class="hint" id="fpTNote" style="margin-top:4px;"></div>`;
       case 'spinresist': if (lvl === 'advanced') return `<div class="two"><div><div class="label">Resist (library)</div><select class="field" id="fpPreset">${libraryOptions()}</select></div><div><div class="label">Contrast curve <span class="q" data-tip="The curves the resist library holds for this resist — measured at DTU, datasheets, literature, best guesses, and your own — each for its own conditions. The film thickness, the development and the voltage it was measured at are filled in below.">?</span></div><select class="field" id="fpCurveSel"></select></div>${numField('fpRThick', 'Thickness (nm)', 100, 5)}
         <div><div class="label">Tone</div><select class="field" id="fpType" disabled><option value="positive">positive</option><option value="negative">negative</option></select></div>
         ${numField('fpGamma', 'Contrast γ', 3, 0.1)}${numField('fpSoft', 'Kink rounding (%)', 30, 10, 'min="0" max="100"')}${numField('fpD100', 'D₁₀₀ (µC/cm²)', 250, 10)}${numField('fpDark', 'Dark erosion (nm/min)', 0.1, 0.1)}${numField('fpSide', 'Sidewall (°)', 90, 1)}${numField('fpScum', 'Scum (nm)', 1, 0.5)}</div><div hidden>${numField('fpClear', 'Clearing dose frac.', 0.5, 0.05)}</div>
@@ -433,7 +433,7 @@ export function createFabTab(app) {
   function readParams(type) {
     switch (type) {
       case 'deposit': return { material: val('fpMat'), thickness: num('fpThick', 30), method: val('fpMethod') };
-      case 'transfer_2d': return { material: val('fpTMat'), flakeSize: num('fpTSize', 140), layerThick: num('fpTThick', 1) };
+      case 'transfer_2d': return { material: val('fpTMat'), flakeSize: num('fpTSize', 140), layerThick: num('fpTThick', 1), ...(val('fpTForm') === 'film' ? { form: 'film' } : {}) };
       case 'spinresist': return { thickness: num('fpRThick', 80), type: val('fpType'), resist: val('fpPreset'), dose: RESIST_PRESETS[val('fpPreset')]?.dose || 150, contrast: num('fpGamma', 3), soft: num('fpSoft', 0) / 100, D100: num('fpD100', 120), darkErosion: num('fpDark', 2), sidewall: num('fpSide', 90), scum: num('fpScum', 0), clearFrac: num('fpClear', 0.5), devTime: num('fpDevT', 60), calDeveloper: val('fpCalDev'), calTimeS: num('fpDevT', 60), calTempC: num('fpCalT', 21),
         ...($('fpCurveSel') ? { lib: val('fpPreset'), curveId: val('fpCurveSel'), calThicknessNm: num('fpCalTh', null), calKV: num('fpCalKV', null), type: LIBRARY_PRESETS[val('fpPreset')]?.type || val('fpType'),
           extras: extrasOf(val('fpPreset'), 'fpX_'), calExtras: extrasOf(val('fpPreset'), 'fpXc_') } : {}) };
@@ -455,7 +455,7 @@ export function createFabTab(app) {
     const set = (id, v) => { const e = $(id); if (e && v != null) e.value = v; };
     switch (type) {
       case 'deposit': set('fpMat', p.material); set('fpThick', p.thickness); set('fpMethod', p.method); matNote(); break;
-      case 'transfer_2d': set('fpTMat', p.material); set('fpTSize', p.flakeSize); set('fpTThick', p.layerThick); break;
+      case 'transfer_2d': set('fpTForm', p.form === 'film' ? 'film' : 'flake'); set('fpTMat', p.material); set('fpTSize', p.flakeSize); set('fpTThick', p.layerThick); transferNote(); break;
       case 'spinresist': set('fpPreset', p.lib || p.resist); if (p.lib && $('fpCurveSel')) { $('fpCurveSel').innerHTML = curveOptions(p.lib); set('fpCurveSel', p.curveId || 'model'); set('fpCalTh', p.calThicknessNm); set('fpCalKV', p.calKV); extrasForm(p.lib, p.extras || {}, p.calExtras || {}); } set('fpRThick', p.thickness); set('fpType', p.type); set('fpGamma', p.contrast); set('fpSoft', Math.round(100 * (p.soft || 0))); set('fpD100', p.D100); set('fpDark', p.darkErosion); set('fpSide', p.sidewall); set('fpScum', p.scum); { const c = calibrationOf(p, RESIST_PRESETS[p.resist]); set('fpDevT', c.timeS); set('fpCalDev', c.developer); set('fpCalT', c.tempC); } set('fpClear', p.clearFrac ?? 0.5); curveNote(); drawCurve(); break;
       case 'expose': case 'uv_expose': set('fpSource', p.source === 'layout' ? 'layout' : p.source === 'custom' || p.pattern === 'custom' ? 'custom' : 'pattern'); set('fpLayer', p.layer || ''); if (p.source === 'custom' || p.pattern === 'custom') maskEd().setShapes(p.maskShapes); set('fpScale', p.scale ?? 1); set('fpPattern', p.pattern === 'custom' || p.pattern === 'layout' ? 'grating' : p.pattern); set('fpDose', p.dose); set('fpPitch', p.pitch); set('fpDuty', p.duty); set('fpLineW', p.lineW); set('fpDotPitch', p.dotPitch); set('fpDotDiam', p.dotDiam); set('fpDotSlice', p.dotSlice); syncExposeRows(); break;
       case 'develop': set('fpTarget', p.targetResist); $('fpChem').innerHTML = developerOptionsFor(p.targetResist); set('fpChem', p.developer); set('fpTime', p.devTime); set('fpTemp', p.tempC ?? calOfTarget(p.targetResist).tempC); devHint(); drawCurve(); break;
@@ -658,11 +658,22 @@ export function createFabTab(app) {
     if (type === 'descum') { for (const id of ['fpDTime', 'fpDRate', 'fpDGr']) $(id).oninput = descumSummary; descumSummary(); }
     if (type === 'etch_koh') { for (const id of ['fpKConc', 'fpKTemp', 'fpKTime', 'fpKOx']) { $(id).oninput = kohHint; $(id).onchange = kohHint; } kohHint(); }
     if (type === 'etch_rie' || type === 'etch_wet') { const t = type === 'etch_rie' ? 'fpETarget' : 'fpWTarget'; $(t).onchange = etchNote; etchNote(); }
+    if (type === 'transfer_2d') { $('fpTForm').onchange = transferNote; $('fpTMat').onchange = transferNote; transferNote(); }
     if (type === 'deposit') {
       // ALD dielectrics grow conformally: picking one sets the method (it can still be changed)
       $('fpMat').onchange = () => { if (/^(HFO2|TIO2)$/.test(val('fpMat'))) $('fpMethod').value = 'conformal'; matNote(); };
       matNote();
     }
+  }
+  // flake or continuous film: the flake size only applies to a flake
+  function transferNote() {
+    const e = $('fpTNote'); if (!e) return;
+    const film = val('fpTForm') === 'film', box = $('fpTSizeBox');
+    if (box) { box.style.visibility = film ? 'hidden' : ''; if ($('fpTSize')) $('fpTSize').disabled = film; }
+    const m = val('fpTMat');
+    e.innerHTML = film
+      ? `A continuous film covers the whole sample edge to edge and drapes over steps. ${m === 'MOS2' ? 'In practice: MOCVD or CVD MoS₂, wet-transferred or grown in place.' : m === 'HBN_GRAPHENE_HBN' ? 'In practice: CVD hBN and CVD graphene transferred layer by layer (each layer covers the sample).' : 'In practice: CVD graphene on Cu, transferred with a PMMA support (wet) or dry.'} Define the device by patterning it (O₂ plasma for graphene, SF₆ for MoS₂ / hBN).`
+      : 'A square flake centred on the sample (exfoliated, then picked up and placed).';
   }
   // what a real process would etch this target with (the engine's etch is generic)
   function etchNote() {
@@ -720,7 +731,7 @@ export function createFabTab(app) {
     const p = step.params || {};
     switch (step.type) {
       case 'deposit': return `Deposit ${p.thickness} nm ${MAT_NAMES[MAT_MAP[p.material]] || p.material}, ${p.method}`;
-      case 'transfer_2d': return `Transfer ${TRANSFER_MATERIALS[p.material] || p.material}, ${p.flakeSize} nm`;
+      case 'transfer_2d': return p.form === 'film' ? `Transfer ${TRANSFER_MATERIALS[p.material] || p.material}, continuous film` : `Transfer ${TRANSFER_MATERIALS[p.material] || p.material}, ${p.flakeSize} nm`;
       case 'spinresist': return `Spin ${p.thickness} nm ${p.resist} (${p.type}), γ ${p.contrast}${p.soft ? ' (rounding ' + Math.round(100 * p.soft) + ' %)' : ''}, D₁₀₀ ${p.D100}`;
       case 'expose': case 'uv_expose': return p.source === 'layout' ? `Expose ${p.layer ? layerName(p.layer) + ' of the layout' : 'with the layout dose'}${+p.scale !== 1 ? ` × ${p.scale}` : ''}` : p.pattern === 'custom' ? `Expose ${(p.maskShapes || []).length} drawn shape${(p.maskShapes || []).length === 1 ? '' : 's'}` : `Expose ${p.pattern} at ${p.dose} ${p.doseUnit || 'µC/cm²'}`;
       case 'develop': return `Develop ${p.targetResist} in ${DEVELOPERS[p.developer] || p.developer || '?'}, ${p.devTime} s${p.tempC != null ? `, ${p.tempC} °C` : ''}`;
@@ -843,7 +854,7 @@ export function createFabTab(app) {
     const p = s.params || {}, nm = (v) => `${v} nm`;
     switch (s.type) {
       case 'deposit': return `${MAT_NAMES[MAT_MAP[p.material]] || p.material}, ${nm(p.thickness)}, ${p.method === 'conformal' ? 'conformal' : 'directional'}`;
-      case 'transfer_2d': return `${TRANSFER_MATERIALS[p.material] || p.material}, flake ${nm(p.flakeSize)}, layer ${nm(p.layerThick)}`;
+      case 'transfer_2d': return `${TRANSFER_MATERIALS[p.material] || p.material}, ${p.form === 'film' ? 'continuous film, edge to edge' : 'flake ' + nm(p.flakeSize)}, layer ${nm(p.layerThick)}`;
       case 'spinresist': return `${p.lib ? `${esc(app.resists?.entryOf(p.lib)?.name || p.lib)} <span class="fab-adv">library</span>` : RESIST_LABELS[p.resist] || p.resist}, ${nm(p.thickness)}${p.lib && p.curveId ? `<br>curve: ${esc(p.curveId === 'model' ? 'library reference' : p.curveId)}${p.calThicknessNm ? ` (${p.calThicknessNm} nm, ${p.calKV} kV)` : ''}` : ''}<br>γ ${p.contrast}${p.soft ? ', rounding ' + Math.round(100 * p.soft) + ' %' : ''}, D₁₀₀ ${p.D100} µC/cm²<br>dark ${p.darkErosion} nm/min, ${p.sidewall}°, scum ${nm(p.scum)}<br>curve for ${describeCal(calibrationOf(p, RESIST_PRESETS[p.resist]))}`;
       case 'expose': case 'uv_expose': {
         if (p.source === 'layout') { const nom = layoutDose(); return `${p.layer ? `<b>${esc(layerName(p.layer))}</b> of the layout<br>` : ''}layout dose × ${p.scale}<br>${nom} → ${+(nom * p.scale).toFixed(0)} µC/cm²`; }
@@ -1077,7 +1088,7 @@ export function createFabTab(app) {
       showParams(type, lvl);
       switch (type) {
         case 'deposit': setV('fpMat', pick(DEPOSIT_MATERIALS, w.material || 'AU', `step ${i + 1}: material`)); setV('fpThick', n0(w.thickness_nm)); setV('fpMethod', w.method ? (/conf|sput|cvd|ald/i.test(w.method) ? 'conformal' : 'directional') : null); break;
-        case 'transfer_2d': setV('fpTMat', pick(TRANSFER_MATERIALS, w.material || 'GRAPHENE', `step ${i + 1}: material`)); setV('fpTSize', n0(w.flake_size_nm)); setV('fpTThick', n0(w.layer_nm)); break;
+        case 'transfer_2d': setV('fpTForm', /film|cont|sheet|cvd|wafer/i.test(String(w.form || '')) ? 'film' : 'flake'); setV('fpTMat', pick(TRANSFER_MATERIALS, w.material || 'GRAPHENE', `step ${i + 1}: material`)); setV('fpTSize', n0(w.flake_size_nm)); setV('fpTThick', n0(w.layer_nm)); transferNote(); break;
         case 'expose': case 'uv_expose': {
           let src = String(w.source || (w.pattern ? 'pattern' : 'layout')).toLowerCase();
           if (src === 'layout' && (!st.sample || st.sample.source === 'free')) { src = 'pattern'; notes.push(`step ${i + 1}: the sample is free-standing (no layout under it), so a built-in pattern is exposed instead of the layout`); }

@@ -137,8 +137,44 @@ export function createFabEngine() {
     } else conformalGrow(matId, thickNm);
   }
 
-  function transfer2D(material, flakeSizeNm, layerThickNm) {
+  // form 'flake' (default): a square flake of flakeSizeNm centred on the sample, laid on the surface of
+  // each column (identical to the standalone studio). form 'film': a continuous film (CVD-grown, wet- or
+  // dry-transferred) that covers the whole sample edge to edge in x and z and drapes over steps.
+  function transfer2D(material, flakeSizeNm, layerThickNm, form) {
     const layerPx = Math.max(1, Math.round(layerThickNm / s.nmVert));
+    if (form === 'film') {
+      const depositFilm = (matId, thickPx) => {
+        const surfs = [];
+        for (let z = 0; z < s.D; z++) surfs.push(findSurface(z));
+        for (let z = 0; z < s.D; z++) {
+          const g = s.grid[z], surf = surfs[z];
+          for (let x = 0; x < s.W; x++) for (let k = 0; k < thickPx; k++) { const dy = surf[x] - 1 - k; if (dy >= 0 && g[idx(x, dy)] === M.AIR) g[idx(x, dy)] = matId; }
+        }
+        // drape: where the surface steps down from one column to the next (in x, or between slices in z),
+        // the film continues down the side of the step in the lower column, so it stays one sheet
+        const drape = (g, x, from, to) => { for (let y = Math.max(0, from); y < to; y++) if (g[idx(x, y)] === M.AIR) g[idx(x, y)] = matId; };
+        for (let z = 0; z < s.D; z++) {
+          const g = s.grid[z], surf = surfs[z];
+          for (let x = 0; x + 1 < s.W; x++) {
+            const a = surf[x], b = surf[x + 1];
+            if (b > a) drape(g, x + 1, a - thickPx, b - thickPx); else if (a > b) drape(g, x, b - thickPx, a - thickPx);
+          }
+          if (z + 1 < s.D) {
+            const g2 = s.grid[z + 1], surf2 = surfs[z + 1];
+            for (let x = 0; x < s.W; x++) {
+              const a = surf[x], b = surf2[x];
+              if (b > a) drape(g2, x, a - thickPx, b - thickPx); else if (a > b) drape(g, x, b - thickPx, a - thickPx);
+            }
+          }
+        }
+      };
+      if (material === 'GRAPHENE') { depositFilm(M.GRAPHENE, layerPx); return; }
+      if (material === 'MOS2') { depositFilm(M.MOS2, layerPx); return; }
+      depositFilm(M.HBN, Math.max(1, Math.round(layerPx * 1.2)));
+      depositFilm(M.GRAPHENE, Math.max(1, Math.round(layerPx * 0.6)));
+      depositFilm(M.HBN, Math.max(1, Math.round(layerPx * 1.2)));
+      return;
+    }
     const centerXNm = s.W * s.nmLat * 0.5, centerZNm = s.sampleDepthNm * 0.5;
     const depositSquare = (matId, sizeNm, thickPx, rotDeg) => {
       const half = sizeNm * 0.5, ang = ((rotDeg || 0) * Math.PI) / 180, ca = Math.cos(ang), sa = Math.sin(ang);
@@ -502,7 +538,7 @@ export function createFabEngine() {
     let p = params || {}, r = { ok: true };
     switch (type) {
       case 'deposit': deposit(p.material, +p.thickness || 30, p.method || 'directional'); r.msg = `Deposited ${+p.thickness || 30} nm (${p.method || 'directional'}).`; break;
-      case 'transfer_2d': transfer2D(p.material, +p.flakeSize || 140, +p.layerThick || 1); r.msg = 'Transferred 2D material.'; break;
+      case 'transfer_2d': transfer2D(p.material, +p.flakeSize || 140, +p.layerThick || 1, p.form); r.msg = p.form === 'film' ? 'Transferred a continuous 2D film over the whole sample.' : 'Transferred 2D material.'; break;
       case 'spinresist': {
         const info = spinResist(+p.thickness || 120, p.type || 'positive', p.resist || 'custom', p);
         r.msg = `Spun ${+p.thickness || 120} nm ${p.resist || 'custom'} (${p.type || 'positive'}).` + (info.clipped ? ' Resist thicker than the head-room: increase it in the substrate panel.' : '');
