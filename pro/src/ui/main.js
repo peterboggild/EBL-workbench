@@ -21,8 +21,10 @@ import { installSettings, setModuleHost } from './settings.js';
 import { installAssistant } from './ai/assistant.js';
 import { installFabAssistant } from './ai/fabassistant.js';
 
-/* global __BUILD_DATE__ */
+/* global __BUILD_DATE__, __EBW_VERSION__ */
 const BUILD = typeof __BUILD_DATE__ !== 'undefined' ? __BUILD_DATE__ : 'dev';
+const VERSION = typeof __EBW_VERSION__ !== 'undefined' ? __EBW_VERSION__ : 'dev';
+const vLabel = VERSION === 'dev' ? 'dev' : `v${VERSION}`;
 const AUTOSAVE_KEY = 'ebl-workbench-autosave-v1';
 
 const app = {
@@ -78,7 +80,7 @@ function showAbout() {
     <p>The tutorial videos (the green <b>T</b> beside each tab) are AI-generated.</p>
     <p>Free to use for students and staff at DTU. Users outside DTU must ask for permission first: Peter Bøggild, <a href="mailto:pbog@dtu.dk">pbog@dtu.dk</a>. Questions, bug reports and suggestions are welcome at the same address.</p>
     ${coreStatus()}
-    <p class="hint">Build ${esc(BUILD)}${document.title.includes('Pro') ? ' · Pro (desktop backend)' : ''} · <a href="https://github.com/peterboggild/EBL-workbench" target="_blank" rel="noopener">github.com/peterboggild/EBL-workbench</a></p></div>`,
+    <p class="hint"><b>Version ${esc(vLabel)}</b> · build ${esc(BUILD)} UTC${document.title.includes('Pro') ? ' · Pro (desktop backend)' : ''} · <a href="https://github.com/peterboggild/EBL-workbench" target="_blank" rel="noopener">github.com/peterboggild/EBL-workbench</a></p></div>`,
     buttons: [{ label: 'Close', primary: true }] });
 }
 $('brand').addEventListener('click', (e) => { if (!e.target.closest('.pro')) showAbout(); });
@@ -246,9 +248,10 @@ localBackend().then((h) => {
   const brand = document.querySelector('.brand');
   if (brand && !brand.querySelector('.pro')) {
     brand.classList.add('has-pro');
-    brand.insertAdjacentHTML('beforeend', `<span class="pro" title="${h.core ? `Native core ${esc(String(h.core.version))}: Monte Carlo, short range, solve and KOH in C++ on ${h.core.threads} threads.` : 'The Pro backend runs the fractured correction; no native core was found, so it runs in JavaScript.'} The computer's memory (${h.memGB} GB) is available to the correction.">PRO${h.core ? ` · ${h.core.threads} threads` : ''}</span>`);
+    brand.querySelector('.ver')?.remove();
+    brand.insertAdjacentHTML('beforeend', `<span class="pro" title="${h.core ? `Native core ${esc(String(h.core.version))}: Monte Carlo, short range, solve and KOH in C++ on ${h.core.threads} threads.` : 'The Pro backend runs the fractured correction; no native core was found, so it runs in JavaScript.'} The computer's memory (${h.memGB} GB) is available to the correction.">PRO ${esc(vLabel)}${h.core ? ` · ${h.core.threads} threads` : ''}</span>`);
   }
-  document.title = 'EBL Workbench Pro';
+  document.title = `EBL Workbench Pro ${vLabel}`;
   modules.loadFromFolder().then((n) => { if (n) toast(`${n} module${n > 1 ? 's' : ''} loaded from the modules folder.`); });
 }).catch(() => {});
 window.__workbench = { app, editor, assistant, fabAi, psfTab, resistsTab, exposureTab, fabTab, modules, showModule: (id) => modules.showModule(id), get jeolTab() { return modules.instance('jeol9500'); }, analysisTab, tutorials, BUILD, backend: BACKEND, native: nativeCore,     // inspection hook
@@ -274,4 +277,6 @@ if (!params.has('fresh')) {
   }
 }
 if (!restored) setProject(demoProject(), 'demo');
-document.title = `EBL Workbench (${BUILD})`;
+document.title = `EBL Workbench ${vLabel} (${BUILD})`;
+// the version beside the name (the browser version; Pro shows it in its badge instead)
+$('brand').insertAdjacentHTML('beforeend', ` <span class="ver" title="EBL Workbench ${esc(vLabel)}, build ${esc(BUILD)} UTC">${esc(vLabel)}</span>`);

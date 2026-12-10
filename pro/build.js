@@ -29,6 +29,9 @@ const esbuild = require('esbuild');
 const minify = !process.argv.includes('--dev');
 const argv = process.argv.slice(2);
 const STAMP = new Date().toISOString().slice(0, 16).replace('T', ' ');
+// the release this page belongs to (source/VERSION, one line, e.g. 1.14; set before tagging pro-v1.14), shown in the
+// PRO badge, beside the name, in the About box and the title (Peter, 2026-12-10: "how do I see what version it is?")
+const VERSION = (() => { try { return fs.readFileSync(path.join(here, 'VERSION'), 'utf8').trim() || 'dev'; } catch { return 'dev'; } })();
 const mi = argv.indexOf('--module');
 // ---- modules (DESIGN §12): the built-in list, bundled through a virtual module 'ebw:builtin-modules'.
 // The same module.js is built in here or, with --module, made into a file of its own (one IIFE).
@@ -53,7 +56,7 @@ if (mi >= 0) {
   const r = esbuild.buildSync({
     stdin: { contents: `import def from ${JSON.stringify(fwd(moduleEntry(id)))};\n(globalThis.EBLWorkbench ? (globalThis.EBLWorkbench.registerModule || globalThis.EBLWorkbench.registerPlugin)(def) : (globalThis.EBLWorkbenchModules = globalThis.EBLWorkbenchModules || []).push(def));`, resolveDir: here, loader: 'js' },
     bundle: true, format: 'iife', minify, target: ['es2020'], legalComments: 'none', nodePaths: MODULES, write: false, logLevel: 'warning',
-    define: { __BUILD_DATE__: JSON.stringify(STAMP) },
+    define: { __BUILD_DATE__: JSON.stringify(STAMP), __EBW_VERSION__: JSON.stringify(VERSION) },
     banner: { js: `/* EBL Workbench module ${id} — built ${STAMP}. Load it in EBL Workbench: Settings → Modules → Load module file…, or (Pro) put it in the modules folder. */` },
   });
   fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
@@ -87,6 +90,7 @@ async function page(backend) {
     nodePaths: MODULES, write: false, logLevel: 'warning', plugins: [builtinModules],
     define: {
       __BUILD_DATE__: JSON.stringify(STAMP),
+      __EBW_VERSION__: JSON.stringify(VERSION),
       __BACKEND__: JSON.stringify(backend),
       __WORKER_SRC__: JSON.stringify(worker.outputFiles[0].text),
       __MC_WORKER_SRC__: JSON.stringify(mcWorker.outputFiles[0].text),

@@ -2023,3 +2023,19 @@ at the arm's edges and the junction was gone. The doses were wrong too (each lay
   `test/run.js` counted them clear whatever they printed (G22 failed and the suite said 14/14). They now set
   `process.exitCode`.
 - Not changed: the per-shape PEC and the Exposure tab's all-layers dose maps still treat every layer as one exposure.
+
+**The fragment overlay on the Exposure map (same day, after pro-v1.12; Peter: "only top left pattern is shown").**
+(a) The overlay counted every fragment of each cell instance in view against its 40 000 cap, and one cell of the
+writing data holds a whole chip (85 000 fragments on the SQUID): zoomed onto a junction nothing was drawn, at chip or
+wafer scale only the top-left pattern. Fragments outside the view are skipped before counting (pro-v1.13).
+(b) Level of detail: a cell whose median fragment is below ~2 px on screen is drawn as tiles of ~3 px (a G × G grid
+over the cell, G a power of two 16–2048, built once per cell and G, each tile coloured by the highest dose in it) —
+`cellLod`, `lodGrid`, `drawLod` in exposuretab.js. The whole wafer (5.1 M fragments) shows every chip.
+(c) Colour = the dose (log scale over all classes), not the class index: with the classes listed exposure after
+exposure, by index exposure 1 came out all blue and exposure 2 all red.
+
+**The version on screen (pro-v1.14; Peter: "how do I see what version it is?").** `source/VERSION` (one line, e.g.
+1.14) is baked into the page by build.js (`__EBW_VERSION__`): the PRO badge "PRO v1.14 · 21 threads", "v1.14" beside
+the name in the browser version, "Version v1.14 · build <UTC>" in the About box, and the page title. The desktop app's
+window title is "EBL Workbench Pro v<package version>" (the package version comes from the release tag). **Set
+VERSION before building the page for a release** — the release copies the committed page (ebl-workbench/app.html).

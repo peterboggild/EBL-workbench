@@ -21,7 +21,8 @@ const SOURCE = BASE ? path.join(BASE, 'app') : path.resolve(here, '..');
 const ROOT = process.env.EBW_ROOT ? path.resolve(process.env.EBW_ROOT) : BASE || path.resolve(SOURCE, '..');
 const PAGE = 'EBL Workbench.html';
 const ICON = [path.join(ROOT, 'EBL Workbench Pro.ico'), path.join(SOURCE, 'tools', 'pro-package', 'EBL Workbench Pro.ico')].find((f) => fs.existsSync(f));
-const TITLE = 'EBL Workbench Pro';
+// with its version once installed (the package version, from the release tag: pro-v1.14 → 1.14.0 → v1.14)
+const TITLE = app.isPackaged ? `EBL Workbench Pro v${app.getVersion().replace(/\.0$/, '')}` : 'EBL Workbench Pro';
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 

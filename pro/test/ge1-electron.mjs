@@ -41,7 +41,7 @@ try {
   check('the window shows the Workbench from the local backend', /^http:\/\/127\.0\.0\.1:\d+\/EBL%20Workbench\.html$/.test(info.url) && info.tabs >= 6, `${info.url} · ${info.tabs} tabs · ${t.toFixed(1)} s to open`);
   check('the backend is Pro\'s, with its native core and all helpers', info.hello.app === 'ebw-desktop' && !!info.hello.core && info.hello.helpers >= 1, `${info.hello.cores} threads, ${info.hello.helpers} helpers, core ${info.hello.core?.version} (${info.hello.core?.threads} threads)`);
   const wt = await appE.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.getTitle()));
-  check('one window, titled EBL Workbench Pro', wt.length === 1 && wt[0] === 'EBL Workbench Pro', JSON.stringify(wt));
+  check('one window, titled EBL Workbench Pro (with its version when installed)', wt.length === 1 && /^EBL Workbench Pro( v\d+\.\d+(\.\d+)?)?$/.test(wt[0]), JSON.stringify(wt));
 
   section('The page uses the native core from inside the app');
   // the page's own route to the core (the one the Monte Carlo, the correction and KOH take): an echo

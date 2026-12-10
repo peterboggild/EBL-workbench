@@ -742,10 +742,21 @@ export function createExposureTab(app) {
     const alpha = +$('exFrShow').value / 100;
     if (!alpha || !w) return;
     const lib = w.library, roi = { x1: st.view.ox, y1: st.view.oy - st.H * st.view.s, x2: st.view.ox + st.W * st.view.s, y2: st.view.oy };
-    const cm = cmapFn('turbo'), N = Math.max(1, w.classes.length - 1);
+    // coloured by the dose itself, log scale over all classes (not by the class index: since 2026-12-10 the classes
+    // are listed exposure after exposure, and by index exposure 1 came out all blue and exposure 2 all red)
+    const cm = cmapFn('turbo'), pos = w.classes.filter((v) => v > 0);
+    const dLo = pos.length ? Math.min(...pos) : 1, dHi = pos.length ? Math.max(...pos) : 1, span = Math.log(dHi / dLo) || 1;
+    const tOf = (s) => { const v = w.classes[s.doseClass] ?? s.writeDose ?? s.dose; return v > 0 && dHi > dLo ? Math.min(1, Math.max(0, Math.log(v / dLo) / span)) : 0.5; };
     let count = 0;
+    const pxPerNm = 1 / st.view.s;
     ctx.save(); ctx.lineWidth = 1 + alpha;
     forEachCellInstance(lib, lib.top, roi, (name, T) => {
+      // level of detail (Peter, 2026-12-10, SQUID wafer: "only top left pattern is shown"): a cell whose fragments
+      // are below ~2 px on screen is drawn as tiles of ~3 px, each coloured by the highest dose in it, so a whole
+      // chip or wafer shows every pattern (5.1 M fragments on the SQUID wafer; one by one, the first 40 000 only)
+      const k = Math.sqrt(Math.abs(T.a * T.d - T.b * T.c)) * pxPerNm;
+      const L = lib.cells[name].shapes.length > 400 ? cellLod(lib, name, tOf) : null;
+      if (L && L.med * k < 2) { drawLod(ctx, L, T, k, roi, cm, alpha); return; }
       if (count > 40000) return;
       for (const s of lib.cells[name].shapes) {
         // only the fragments in view count and are drawn: one cell of the writing data can hold a whole chip's
@@ -756,7 +767,7 @@ export function createExposureTab(app) {
         for (const [x, y] of P) { if (x < x1) x1 = x; if (x > x2) x2 = x; if (y < y1) y1 = y; if (y > y2) y2 = y; }
         if (x2 < roi.x1 || x1 > roi.x2 || y2 < roi.y1 || y1 > roi.y2) continue;
         if (++count > 40000) break;
-        const c = cm((s.doseClass ?? 0) / N);
+        const c = cm(tOf(s));
         ctx.strokeStyle = `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${alpha})`;
         ctx.beginPath();
         P.forEach(([wx, wy], k) => { const p = w2s(wx, wy); k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); });
@@ -769,6 +780,55 @@ export function createExposureTab(app) {
       ctx.font = '12px system-ui'; const w = ctx.measureText(t).width;
       ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fillRect(8, 8, w + 12, 20);
       ctx.fillStyle = '#b45309'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(t, 14, 18);
+    }
+  }
+
+  // per writing library and cell: the fragments' boxes (cell coordinates), their colour value, their median
+  // size, and tile grids built on first use (G × G over the cell's box: the non-empty tiles, highest value each)
+  const lodCache = new WeakMap();
+  function cellLod(lib, name, tOf) {
+    let m = lodCache.get(lib); if (!m) lodCache.set(lib, (m = new Map()));
+    let L = m.get(name); if (L) return L;
+    const S = lib.cells[name].shapes, n = S.length, box = new Float64Array(4 * n), t = new Float32Array(n), d = [];
+    let X1 = Infinity, Y1 = Infinity, X2 = -Infinity, Y2 = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const s = S[i]; let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+      for (const [x, y] of s.pts) { const u = x + s.cx, v = y + s.cy; if (u < x1) x1 = u; if (u > x2) x2 = u; if (v < y1) y1 = v; if (v > y2) y2 = v; }
+      box[4 * i] = x1; box[4 * i + 1] = y1; box[4 * i + 2] = x2; box[4 * i + 3] = y2; t[i] = tOf(s);
+      if (x1 < X1) X1 = x1; if (y1 < Y1) Y1 = y1; if (x2 > X2) X2 = x2; if (y2 > Y2) Y2 = y2;
+      if (i % Math.max(1, Math.floor(n / 2000)) === 0) d.push(Math.hypot(x2 - x1, y2 - y1));
+    }
+    d.sort((a, b) => a - b);
+    L = { n, box, t, med: d[d.length >> 1] || 0, bb: { x1: X1, y1: Y1, x2: X2, y2: Y2 }, grids: new Map() };
+    m.set(name, L); return L;
+  }
+  function lodGrid(L, G) {
+    let g = L.grids.get(G); if (g) return g;
+    const { bb, box, t, n } = L, w = (bb.x2 - bb.x1) / G || 1, h = (bb.y2 - bb.y1) / G || 1, v = new Float32Array(G * G).fill(-1);
+    for (let i = 0; i < n; i++) {
+      // every tile the fragment covers (a long fragment marks its whole length)
+      const i1 = Math.min(G - 1, Math.floor((box[4 * i] - bb.x1) / w)), i2 = Math.min(G - 1, Math.floor((box[4 * i + 2] - bb.x1) / w));
+      const j1 = Math.min(G - 1, Math.floor((box[4 * i + 1] - bb.y1) / h)), j2 = Math.min(G - 1, Math.floor((box[4 * i + 3] - bb.y1) / h));
+      for (let a = i1; a <= i2; a++) for (let b = j1; b <= j2; b++) { const q = b * G + a; if (t[i] > v[q]) v[q] = t[i]; }
+    }
+    const tiles = [];
+    for (let q = 0; q < G * G; q++) if (v[q] >= 0) tiles.push(bb.x1 + (q % G) * w, bb.y1 + Math.floor(q / G) * h, v[q]);
+    g = { w, h, tiles }; L.grids.set(G, g); return g;
+  }
+  function drawLod(ctx, L, T, k, roi, cm, alpha) {
+    // tiles of about 3 px: the grid size a power of two between 16 and 2048
+    const span = Math.max(L.bb.x2 - L.bb.x1, L.bb.y2 - L.bb.y1) * k;
+    const G = Math.min(2048, Math.max(16, 2 ** Math.ceil(Math.log2(Math.max(1, span / 3)))));
+    const g = lodGrid(L, G), tl = g.tiles;
+    for (let i = 0; i < tl.length; i += 3) {
+      const x = tl[i], y = tl[i + 1];
+      const P = [apply(T, x, y), apply(T, x + g.w, y), apply(T, x + g.w, y + g.h), apply(T, x, y + g.h)];
+      let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+      for (const [u, v] of P) { if (u < x1) x1 = u; if (u > x2) x2 = u; if (v < y1) y1 = v; if (v > y2) y2 = v; }
+      if (x2 < roi.x1 || x1 > roi.x2 || y2 < roi.y1 || y1 > roi.y2) continue;
+      const a = w2s(x1, y2), b = w2s(x2, y1), c = cm(tl[i + 2]);
+      ctx.fillStyle = `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${alpha})`;
+      ctx.fillRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(2, Math.abs(b.x - a.x)), Math.max(2, Math.abs(b.y - a.y)));
     }
   }
 
