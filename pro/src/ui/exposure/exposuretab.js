@@ -748,11 +748,18 @@ export function createExposureTab(app) {
     forEachCellInstance(lib, lib.top, roi, (name, T) => {
       if (count > 40000) return;
       for (const s of lib.cells[name].shapes) {
+        // only the fragments in view count and are drawn: one cell of the writing data can hold a whole chip's
+        // fragments (85 000 for the SQUID chip), and counting the off-screen ones hit the cap before the
+        // fragments in view were reached (zoomed onto a junction, none were drawn)
+        const P = s.pts.map(([x, y]) => apply(T, x + s.cx, y + s.cy));
+        let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+        for (const [x, y] of P) { if (x < x1) x1 = x; if (x > x2) x2 = x; if (y < y1) y1 = y; if (y > y2) y2 = y; }
+        if (x2 < roi.x1 || x1 > roi.x2 || y2 < roi.y1 || y1 > roi.y2) continue;
         if (++count > 40000) break;
         const c = cm((s.doseClass ?? 0) / N);
         ctx.strokeStyle = `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${alpha})`;
         ctx.beginPath();
-        s.pts.forEach(([x, y], k) => { const [wx, wy] = apply(T, x + s.cx, y + s.cy), p = w2s(wx, wy); k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); });
+        P.forEach(([wx, wy], k) => { const p = w2s(wx, wy); k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); });
         ctx.closePath(); ctx.stroke();
       }
     });
