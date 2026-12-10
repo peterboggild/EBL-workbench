@@ -43,7 +43,7 @@ const config = {
   nsis: { oneClick: true, perMachine: false, artifactName: 'EBL-Workbench-Pro-windows-x64-setup.${ext}' },
   mac: { target: [{ target: 'dmg', arch: [arch] }], identity: null, category: 'public.app-category.education' },
   dmg: { artifactName: 'EBL-Workbench-Pro-macos-${arch}.${ext}' },
-  linux: { target: ['AppImage'], category: 'Science', artifactName: 'EBL-Workbench-Pro-linux-${arch}.${ext}' },
+  linux: { target: ['AppImage'], category: 'Science', artifactName: 'EBL-Workbench-Pro-linux-x64.${ext}' },
   // macOS on Apple Silicon starts only signed code: sign the app ad hoc (no Apple Developer ID; not notarised), with the
   // native core and libomp inside
   afterPack: async (ctx) => {
