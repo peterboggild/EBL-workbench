@@ -10,7 +10,10 @@ let probe;   // Promise<hello | null>
 export function localBackend() {
   if (probe) return probe;
   const http = typeof location !== 'undefined' && /^https?:$/.test(location.protocol);
-  if (BACKEND !== 'html' || !http || typeof fetch === 'undefined') return (probe = Promise.resolve(null));
+  // Pro serves the page on this computer only (127.0.0.1); from a web site (GitHub Pages, an iPhone) there is no
+  // backend to ask, and asking only logged a 404 in every visitor's console (seen in WebKit, 2026-12-10)
+  const local = http && /^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname);
+  if (BACKEND !== 'html' || !local || typeof fetch === 'undefined') return (probe = Promise.resolve(null));
   const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = setTimeout(() => ctl?.abort(), 2500);
   probe = fetch('/api/ebw/hello', { cache: 'no-store', signal: ctl?.signal })

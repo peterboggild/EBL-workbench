@@ -14,7 +14,10 @@ Copy-Item "$src\native\*.cpp", "$src\native\*.h", "$src\native\json.hpp", "$src\
 Copy-Item "$src\desktop\*.mjs" "$pro\desktop\" -Force
 Get-ChildItem "$pro\src" -Recurse -File | Remove-Item -Force
 Copy-Item "$src\src\*" "$pro\src\" -Recurse -Force
-foreach ($f in 'package.json', 'build.js', 'template.html', 'DESIGN.md', 'README.md', 'modules.json') { Copy-Item "$src\$f" "$pro\$f" -Force }
+foreach ($f in 'package.json', 'build.js', 'template.html', 'DESIGN.md', 'README.md', 'modules.json', 'PLAN-ELECTRON-WASM.md') { Copy-Item "$src\$f" "$pro\$f" -Force }
+# the desktop app (Electron, PLAN-ELECTRON-WASM.md): main.mjs, run.mjs, package.mjs
+New-Item -ItemType Directory -Force "$pro\electron" | Out-Null
+Copy-Item "$src\electron\*.mjs" "$pro\electron\" -Force
 # modules (DESIGN §12): their sources, built into the page by build.js and buildable as module files
 # (until 2026-11-17 these were plugins/ and plugins.json: removed from the repo)
 foreach ($old in "$pro\plugins", "$pro\plugins.json", "$pro\src\plugins") { if (Test-Path $old) { Remove-Item $old -Recurse -Force } }
