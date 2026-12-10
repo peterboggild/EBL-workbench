@@ -87,4 +87,4 @@ try {
 } catch (e) {
   check('browser run completed', false, String(e && e.stack || e));
 } finally { await page.close(); }
-summary('G14 2D FET module');
+process.exitCode = summary('G14 2D FET module') ? 1 : 0;

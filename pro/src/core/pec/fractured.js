@@ -18,7 +18,8 @@
 
 import { createEngine } from '../exposure/engine.js';
 import { indexPolygons } from '../exposure/shortrange.js';
-import { exposedLayer } from '../exposure/scene.js';
+import { exposedLayer, onlyLayersOf, exposureOf } from '../exposure/scene.js';
+import { healOverlaps } from '../geom/heal.js';
 import { groupKeyOf, outlineWorld, uid } from '../geom/shapes.js';
 import { elementTransform, makeLibrary, makeCell, makeRef } from '../geom/library.js';
 import { compose, apply, invert, applyBBox, IDENTITY } from '../geom/transform.js';
@@ -661,8 +662,10 @@ function* fractureSteps(project, options = {}, onProgress) {
   }
   // a region or zones that meet nothing: say so (an empty solve gives no doses and no classes)
   if (partial && !quickOnly && !FR.cnt.some((c) => c)) {
-    throw new Error(region && !o.high ? 'The selected region contains no part of the layout. Press Pick region and drag a rectangle over the pattern.'
+    const e = new Error(region && !o.high ? 'The selected region contains no part of the layout. Press Pick region and drag a rectangle over the pattern.'
       : 'The high-resolution parts contain no exposed object: check the layers set to high resolution and the zones on the High-resolution PEC zones layer.');
+    e.emptyPartial = true;
+    throw e;
   }
   report('fracture', 1, { fragments: nF, classes: nClasses }, true);
   onProgress?.({ stage: 'fractured', fragments: nF, classes: nClasses });
@@ -828,9 +831,127 @@ function* fractureStepsTop(project, options = {}, onProgress) {
   return r2;
 }
 
+// The exposed layers that carry dose, in the cells reached from the top.
+export function doseLayers(lib) {
+  const exposed = exposedLayer(lib), seen = new Set(), out = new Set();
+  const walk = (name, depth) => {
+    if (seen.has(name) || depth > 16) return;
+    seen.add(name);
+    const c = lib.cells[name];
+    if (!c) return;
+    for (const s of c.shapes || []) if (exposed(s.layer) && s.dose > 0) out.add(s.layer);
+    for (const r of c.refs || []) walk(r.cell, depth + 1);
+  };
+  walk(lib.top, 0);
+  return [...out];
+}
+
+// The exposures that carry dose: [{exposure, layers}] in exposure order. A layer's exposure is its
+// `exposure` number (Pattern Studio, layers panel; default 1): layers with the same number are written
+// together in one resist, a different number is a separate lithography step.
+export function doseExposures(lib) {
+  const by = new Map();
+  for (const key of doseLayers(lib)) {
+    const n = exposureOf(lib.layers.find((l) => l.key === key));
+    if (!by.has(n)) by.set(n, []);
+    by.get(n).push(key);
+  }
+  return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([exposure, layers]) => ({ exposure, layers }));
+}
+
+// One correction per exposure (Peter, 2026-12-10, SQUID: "fracture removed all structures"). The two
+// junction layers are two lithography steps — EBL I in one resist, lift-off, EBL II in a new one — and
+// Fab Studio exposes them so. Corrected together, the second layer counted the first one's arm as
+// written where they cross (no fragment there: the crossing was never exposed in Fab Studio), and the
+// overlap was healed away across the layers before the fracture even began. Now each exposure is
+// corrected on its own: its fragments, joints and doses do not see the other exposures. Layers of one
+// exposure (a fine layer touching a coarse one, stacked layers) are still corrected together.
+// options.heal: heal the overlaps within each exposure first (the app sends the layout as drawn).
+// An exposure with nothing in the region / high parts gets the quick long-range doses, so it is still
+// in the writing data. One exposure: the run is exactly what it was.
+function* fractureStepsLayers(project, options = {}, onProgress) {
+  const lib = project.library, groups = doseExposures(lib), hs = {}, heal = (L) => (options.heal ? healOverlaps(L, hs) : L);
+  // overlaps of different layers within one exposure (only one of them is written there): said in the result
+  const crossNote = (r) => { if (hs.crossLayer) r.stats.crossLayer = { places: hs.crossLayer, pairs: hs.crossPairs }; return r; };
+  if (groups.length <= 1) return crossNote(yield* fractureStepsTop({ ...project, library: heal(lib) }, options, onProgress));
+  const t0 = Date.now(), parts = [];
+  for (let i = 0; i < groups.length; i++) {
+    const { exposure, layers } = groups[i], one = { ...project, library: heal(onlyLayersOf(lib, layers)) };
+    const prog = onProgress ? (p) => onProgress({ ...p, frac: (i + (p.frac ?? 0)) / groups.length, exposure, layers, exposureIndex: i, exposureCount: groups.length }) : null;
+    let r, quickFallback = false;
+    try { r = yield* fractureStepsTop(one, options, prog); }
+    catch (e) {
+      if (!e.emptyPartial) throw e;
+      r = yield* fractureStepsTop(one, { ...options, range: 'quick', region: null, high: null }, prog);
+      quickFallback = true;
+    }
+    parts.push({ exposure, layers, r, quickFallback });
+  }
+  if (parts.every((p) => p.quickFallback) && !(options.range === 'quick')) {
+    const e = new Error(options.region && !options.high ? 'The selected region contains no part of the layout. Press Pick region and drag a rectangle over the pattern.'
+      : 'The high-resolution parts contain no exposed object: check the layers set to high resolution and the zones on the High-resolution PEC zones layer.');
+    e.emptyPartial = true;
+    throw e;
+  }
+  return crossNote(mergeLayerRuns(parts, Date.now() - t0));
+}
+
+// The per-exposure results as one writing library: each exposure's cells renamed `<name> @exposure <n>`,
+// a TOP that places each exposure's top, the dose classes one after the other (an exposure's classes keep
+// their order; each exposure is its own writing job, so its table holds up to `classes` of them), the
+// statistics summed or taken at their worst, and stats.exposures saying what each exposure got.
+function mergeLayerRuns(parts, ms) {
+  const W = makeLibrary('WRITING');
+  W.layers = parts[0].r.library.layers;
+  const T = W.cells[W.top], classes = [], perLayer = [];
+  for (const { exposure, layers, r, quickFallback } of parts) {
+    const L = r.library, off = classes.length, ren = (n) => `${n} @exposure ${exposure}`;
+    classes.push(...r.classes);
+    for (const [name, c] of Object.entries(L.cells)) {
+      const cell = { ...c, name: ren(name), refs: (c.refs || []).map((rf) => ({ ...rf, cell: ren(rf.cell) })) };
+      if (isPackedCell(c)) {
+        const P = c.__shapes;
+        if (off) for (let i = 0; i < P.n; i++) { const v = valAt(P, 'doseClass', i); if (v != null) setNum(P, 'doseClass', i, v + off); }
+      } else cell.shapes = (c.shapes || []).map((s) => (off && s.doseClass != null ? { ...s, doseClass: s.doseClass + off } : s));
+      W.cells[cell.name] = cell;
+    }
+    T.refs.push(makeRef(ren(L.top)));
+    const s = r.stats;
+    perLayer.push({ exposure, layers, method: r.method, quickFallback, fragments: s.fragments, iterations: s.iterations, converged: s.converged, maxErr: s.maxErr, classes: [off, classes.length], ms: s.ms });
+  }
+  const rs = parts.map((p) => p.r), S = rs.map((r) => r.stats);
+  const sum = (k) => S.reduce((a, s) => a + (s[k] || 0), 0), max = (k) => S.reduce((a, s) => Math.max(a, s[k] || 0), 0);
+  const kinds = {}, worst = {};
+  for (const s of S) {
+    for (const [k, v] of Object.entries(s.kinds || {})) kinds[k] = (kinds[k] || 0) + v;
+    for (const [k, v] of Object.entries(s.worst || {})) worst[k] = Math.max(worst[k] || 0, v);
+  }
+  const solved = rs.filter((r) => r.method !== 'quick-lr');
+  const worstRun = (solved.length ? solved : rs).reduce((a, r) => (r.stats.maxErr > a.stats.maxErr ? r : a));
+  const heldOf = S.filter((s) => s.held);
+  const held = heldOf.length ? heldOf.reduce((a, s) => ({ count: a.count + s.held.count, worst: Math.max(a.worst, s.held.worst), at: s.held.worst > a.worst ? s.held.at : a.at, othersWorst: Math.max(a.othersWorst, s.held.othersWorst) }), { count: 0, worst: 0, at: null, othersWorst: 0 }) : undefined;
+  const lo = Math.min(...S.map((s) => s.doseRange?.[0] ?? Infinity)), hi = Math.max(...S.map((s) => s.doseRange?.[1] ?? -Infinity));
+  const stats = {
+    ...worstRun.stats,
+    fragments: sum('fragments'), slivers: sum('slivers'), shapes: sum('shapes'), arrayClasses: sum('arrayClasses'), classPlacements: sum('classPlacements'), lrIslands: sum('lrIslands'),
+    kinds, worst, iterations: max('iterations'), converged: S.every((s) => s.converged !== false), maxErr: max('maxErr'), maxErrQuant: max('maxErrQuant'),
+    ...(held ? { held } : {}), doseRange: [lo, hi], capped: sum('capped'), samples: sum('samples'), ms, exposures: perLayer,
+  };
+  if (stats.high) stats.high = { ...stats.high, fragments: S.reduce((a, s) => a + (s.high?.fragments || 0), 0) };
+  if (stats.region) stats.region = { ...stats.region, regionFragments: S.reduce((a, s) => a + (s.region?.regionFragments || 0), 0) };
+  if (stats.quick) {
+    const Q = S.filter((s) => s.quick).map((s) => s.quick);
+    stats.quick = { ...stats.quick, objects: Q.reduce((a, q) => a + q.objects, 0), factor: [Math.min(...Q.map((q) => q.factor[0])), Math.max(...Q.map((q) => q.factor[1]))], ms: Q.reduce((a, q) => a + (q.ms || 0), 0) };
+  }
+  return {
+    library: W, method: solved.length ? solved[0].method : rs[0].method, params: rs[0].params, classes, stats,
+    controls: rs.flatMap((r) => r.controls || []),
+  };
+}
+
 // Everything in this thread (tests, scripts, a single worker).
 export function fractureCorrect(project, options = {}, onProgress) {
-  const g = fractureStepsTop(project, options, onProgress);
+  const g = fractureStepsLayers(project, options, onProgress);
   let r = g.next();
   while (!r.done) r = g.next(r.value.local());
   return options.packed ? r.value : { ...r.value, library: unpackCells(r.value.library) };
@@ -839,7 +960,7 @@ export function fractureCorrect(project, options = {}, onProgress) {
 // The same, with the heavy requests handed to run(request) — e.g. a pool of workers. run may return
 // null to have a request done here instead.
 export async function fractureCorrectAsync(project, options = {}, onProgress, run) {
-  const g = fractureStepsTop(project, options, onProgress);
+  const g = fractureStepsLayers(project, options, onProgress);
   let r = g.next();
   while (!r.done) {
     const req = r.value;

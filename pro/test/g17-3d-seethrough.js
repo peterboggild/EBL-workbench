@@ -43,4 +43,4 @@ try {
 } catch (e) {
   check('browser run completed', false, String(e && e.stack || e));
 } finally { await page.close(); }
-summary('G17 3D see-through');
+process.exitCode = summary('G17 3D see-through') ? 1 : 0;

@@ -37,4 +37,4 @@ try {
 } catch (e) {
   check('browser run completed', false, String(e && e.stack || e));
 } finally { await page.close(); }
-summary('G15 File I/O tab');
+process.exitCode = summary('G15 File I/O tab') ? 1 : 0;

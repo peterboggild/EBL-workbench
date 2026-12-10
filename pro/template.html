@@ -389,7 +389,10 @@
             <div class="label">Proximity correction <span class="q" data-tip="<b>Proximity correction of this layer</b> (the active layer). <b>standard</b>: corrected by the method chosen in the Exposure tab. <b>high resolution</b>: when the Exposure tab corrects the <i>high-resolution parts</i>, every object on this layer is fractured and corrected in full, wherever it is on the chip, against the base correction of everything else (its backscatter and its short-range dose). For a feature type that needs it everywhere — bowties, gaps, narrow lines.<br><br>For an <b>area</b> instead, draw rectangles on the <i>High-resolution PEC zones</i> layer: every object inside a zone is corrected in full, whatever layer it is on.">?</span></div>
             <select class="field" id="layerPec"><option value="standard">standard</option><option value="high">high resolution</option></select>
           </div>
-          <div></div>
+          <div>
+            <div class="label">Exposure <span class="q" data-tip="<b>Exposure of this layer</b> (the active layer). Layers with the <b>same number</b> are written in one exposure, in one resist, and the proximity correction treats them together (a fine layer touching a coarse one, stacked layers). A <b>different number</b> is a separate lithography step — e.g. the second e-beam layer of a junction, written in a new resist after the first was developed and lifted off: the fractured correction corrects each exposure on its own, so where they overlap both are written whole and their doses do not see each other. Default 1.">?</span></div>
+            <input class="field" id="layerExp" type="number" min="1" step="1">
+          </div>
         </div>
         <div class="row" style="margin-top:8px;">
           <button class="btn small" id="layerAdd">Add layer</button>

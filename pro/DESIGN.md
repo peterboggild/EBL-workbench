@@ -1988,3 +1988,38 @@ Apple answer and the stage-by-stage record: `PLAN-ELECTRON-WASM.md`. In short:
   takes ~19 s while Windows checks the new program, later ones ~1 s. Gates GE1 (source or packaged app).
 - **WebAssembly**: the browser version runs in WebKit as iPad/iPhone (gate GW0); the Monte Carlo of the native core
   runs as WebAssembly in each MC worker, identical results, ×3 (gate GW2). Next: the short-range operator and solve.
+
+## 19. Exposures: the fractured correction per lithography step (2026-12-10)
+
+Peter, SQUID project in the desktop app: "fracture removed all structures". The two junction layers (2/0 EBL I, 3/0
+EBL II) were corrected as ONE exposure. Where the arms cross, the second layer's piece was a joint (`covered()` looked
+at objects on every layer) — and before that, `healOverlaps` on the whole library had cut the crossing out of one of
+them. Fab Studio exposes each layer on its own, so EBL II never exposed the crossing: the top Al ended as two thin walls
+at the arm's edges and the junction was gone. The doses were wrong too (each layer counted the other's backscatter).
+
+- **A layer's `exposure`** (integer, default 1; Pattern Studio → Layers → Exposure, shown as "exposure n" in the list):
+  layers with the same number are written together in one resist and corrected together (a fine layer touching a
+  coarse one, stacked layers — G5H and G5W depend on that); a different number is a separate lithography step.
+  `scene.exposureOf(layer)`, `onlyLayersOf(lib, keys)` (exposedLayer and healOverlaps honour `lib.onlyLayers`).
+- **`fractureStepsLayers`** (fractured.js) wraps `fractureStepsTop`: `doseExposures(lib)` groups the dose-carrying
+  layers; one group = exactly the old run; several = one run per exposure on `onlyLayersOf(lib, layers)` and
+  `mergeLayerRuns`: cells renamed `<name> @exposure n` under a new TOP, dose classes concatenated (each exposure is its
+  own writing job, so up to `classes` each; G5H's "≤ 64 classes" holds per exposure), statistics summed or taken at
+  the worst run, `stats.exposures` per run. An exposure with nothing in the region / high parts (error
+  `emptyPartial`) gets the quick long-range doses, so it is never missing from the writing data.
+- **Healing moved into the core, on request**: `options.heal` heals each exposure on its own. The page's worker and the
+  Pro client now send the layout AS DRAWN with `heal: true` (they sent `healOverlaps(library)` of all layers). The
+  core's own callers (tests, scripts) pass nothing and get the layout as given, as before.
+- **The note**: `healOverlaps(lib, stats)` counts overlaps of different layers (`stats.crossLayer`, `crossPairs`);
+  the result carries `stats.crossLayer` and the Exposure tab says, in amber, which layers overlap in one exposure and
+  that separate lithography steps need different Exposure numbers. A project saved before this (the SQUID copy in
+  Peter's app) shows it at once.
+- The SQUID example sets 3/0 to exposure 2 (`tools/make-examples.mjs`). Result on the wafer (long range): exposure 1
+  38 266 fragments, exposure 2 46 709, doses 397.8–458.6 µC/cm² (one exposure: 383.5, the crossing set the minimum).
+  Fab Studio, flow f1: the Al after the flow matches the uncorrected layout again (13 132 vs 13 128 voxel-rows).
+- G22: one context class per exposure; the chip-vs-wafer lowest dose now within 1 % (interior tiles on different grids:
+  45 classes vs 1; the crossing used to set the minimum and hid it). G24 new (27 checks).
+- **Gate runner fix found on the way**: G13–G24 ended with a bare `summary(...)` and never set a failing exit code, so
+  `test/run.js` counted them clear whatever they printed (G22 failed and the suite said 14/14). They now set
+  `process.exitCode`.
+- Not changed: the per-shape PEC and the Exposure tab's all-layers dose maps still treat every layer as one exposure.

@@ -601,6 +601,21 @@ export function createExposureTab(app) {
     $('exFrStatus').innerHTML = w.active ? '<span style="color:#15803d">✓ In use as writing data</span> — the maps, the 3D view and Fab Studio expose with it.'
       : `<span style="color:#b45309">Not in use: the ${esc(w.stale || 'layout')} changed since it was computed.</span> Run it again.`;
   }
+  function layerLabel(key) { const l = (app.project?.library?.layers || []).find((o) => o.key === key); return l && l.name ? `${l.name}, ${key}` : key; }
+  // a run on several exposures corrects each on its own (each is its own resist and exposure)
+  function layersRow(s, row) {
+    if (!(s.exposures && s.exposures.length > 1)) return '';
+    return row(`Corrected per exposure (${s.exposures.length})`, s.exposures.map((l) => `Exposure ${l.exposure} (${esc(l.layers.map(layerLabel).join(', '))}): `
+      + (l.method === 'quick-lr' ? `quick long range${l.quickFallback ? ' (nothing of it in the region / high parts)' : ''}` : `<b>${(l.fragments || 0).toLocaleString()}</b> fragments, ${l.converged ? 'converged' : '<b style="color:#b45309">not converged</b>'} in ${l.iterations}, worst ${(100 * (l.maxErr || 0)).toFixed(2)} %`)
+      + `, dose classes ${l.classes[0] + 1}–${l.classes[1]}`).join('<br>'));
+  }
+  // layers of one exposure that overlap: one of them is written there — right for one resist, wrong for two
+  function crossRow(s, row) {
+    const c = s.crossLayer;
+    if (!c || !c.places) return '';
+    const pairs = (c.pairs || []).map((p) => p.split(' + ').map(layerLabel).join(' and ')).join('; ');
+    return row('<span style="color:#b45309">Layers overlap in one exposure</span>', `<span style="color:#b45309">${esc(pairs)} overlap in ${c.places.toLocaleString()} place${c.places > 1 ? 's' : ''} (cell definitions) and are corrected as <b>one exposure</b>: where they overlap only one of them is written. Right if they are written together in one resist. If they are separate lithography steps — e.g. the second layer of a junction, in a new resist after lift-off — give them different <b>Exposure</b> numbers in Pattern Studio (Layers panel) and correct again; otherwise Fab Studio leaves the crossing unexposed.</span>`);
+  }
   function showFrac(r) {
     const s = r.stats, pct = (v) => (100 * v).toFixed(2) + ' %';
     const kinds = Object.entries(s.kinds).map(([k, v]) => `${v.toLocaleString()} ${k}`).join(', ');
@@ -611,7 +626,8 @@ export function createExposureTab(app) {
       ${row('Method', `quick long range: each object at its dose × the factor at its centre, from a ${Q.grid.nx} × ${Q.grid.ny} grid of ${(Q.grid.dx / 1000).toFixed(2)} µm. Edges, corners and narrow features are not corrected.`)}
       ${row('Objects', `<b>${Q.objects.toLocaleString()}</b>, factor ${Q.factor[0].toFixed(3)} – ${Q.factor[1].toFixed(3)}`)}
       ${row('Solve', `${s.converged ? 'converged' : '<b style="color:#b45309">not converged</b>'} in ${s.iterations} iterations, ${(s.ms / 1000).toFixed(1)} s in all`)}
-      ${row('Writing doses', `${s.doseRange[0].toFixed(1)} – ${s.doseRange[1].toFixed(1)} µC/cm² in ${r.classes.length} dose classes`)}</div>`;
+      ${row('Writing doses', `${s.doseRange[0].toFixed(1)} – ${s.doseRange[1].toFixed(1)} µC/cm² in ${r.classes.length} dose classes`)}
+      ${layersRow(s, row)}${crossRow(s, row)}</div>`;
       shotInfo(r);
       return;
     }
@@ -620,6 +636,7 @@ export function createExposureTab(app) {
       ${s.high ? row('High-resolution parts', `${s.high.layers.length ? `layer${s.high.layers.length > 1 ? 's' : ''} ${s.high.layers.map(esc).join(', ')}` : ''}${s.high.layers.length && s.high.zones ? ' + ' : ''}${s.high.zones ? `${s.high.zones} zone${s.high.zones > 1 ? 's' : ''} (margin ${fmtL(s.high.halo)})` : ''}: <b>${s.high.fragments.toLocaleString()}</b> fragments corrected in full; ${s.high.contextObjects.toLocaleString()} objects at the base (quick long-range) dose.${s.high.feedback ? ` Feedback pass: base doses moved by up to ${(100 * s.high.feedback.factorShift).toFixed(2)} %, the high parts' doses by up to ${(100 * s.high.feedback.doseShift).toFixed(2)} %.` : ''} The error figures below are the high parts'.`) : ''}
       ${s.classMerge > 0.0005 ? row('Dose classes', `base and corrected classes merged into ${r.classes.length}; a dose moved by at most ${(100 * s.classMerge).toFixed(2)} %`) : ''}
       ${s.region ? row('Region only (preview)', `${fmtL(s.region.x2 - s.region.x1)} × ${fmtL(s.region.y2 - s.region.y1)}: <b>${s.region.regionFragments.toLocaleString()}</b> fragments in it, solved together with a ${fmtL(s.region.halo)} margin. Outside, ${s.region.contextObjects.toLocaleString()} objects at the quick long-range dose (${s.region.quickMs < 1000 ? s.region.quickMs + ' ms' : (s.region.quickMs / 1000).toFixed(1) + ' s'}). The error figures below are the region's.`) : ''}
+      ${crossRow(s, row)}${layersRow(s, row)}
       ${row('Fragments', `<b>${s.fragments.toLocaleString()}</b> — ${esc(kinds)}${s.arrayClasses ? `; arrays split into ${s.arrayClasses} context classes` : ''}`)}
       ${row('Solve', `${s.converged ? 'converged' : '<b style="color:#b45309">not converged</b>'} in ${s.iterations} iterations, ${(s.ms / 1000).toFixed(1)} s`
         + (s.backend === 'desktop' ? (s.core && (s.core.sr || s.core.solve || s.core.targets) ? ` · <b>Pro</b>: native core, ${s.core.threads} threads` : ' · <b>Pro</b> backend (JavaScript)') : s.helpers ? ` · in the page, ${s.helpers} helper workers` : ''))}
@@ -678,11 +695,12 @@ export function createExposureTab(app) {
       const r = await client.request('fracture', { opts: fracOpts() }, (p) => {
         if (p.frac == null) return;
         prog.frac = p.frac;
-        prog.label = p.quick ? 'Quick long-range doses for the rest of the layout' : p.stage === 'fracture' ? (p.objectsTotal ? `Fracturing: ${p.objects.toLocaleString()} of ${p.objectsTotal.toLocaleString()} objects` : p.fragments ? `${p.fragments.toLocaleString()} fragments` : 'Fracturing…')
+        const lay = p.exposureCount > 1 ? `Exposure ${p.exposure} (${p.exposureIndex + 1} of ${p.exposureCount}: ${p.layers.map(layerLabel).join(', ')}) · ` : '';
+        prog.label = lay + (p.quick ? 'Quick long-range doses for the rest of the layout' : p.stage === 'fracture' ? (p.objectsTotal ? `Fracturing: ${p.objects.toLocaleString()} of ${p.objectsTotal.toLocaleString()} objects` : p.fragments ? `${p.fragments.toLocaleString()} fragments` : 'Fracturing…')
           : p.stage === 'sr' ? `Short range: ${Math.round(100 * p.stageFrac)} % of ${p.points.toLocaleString()} fragments integrated`
           : p.stage === 'lr' ? 'Long range: gathering the backscatter grid'
           : p.stage === 'solve' ? `Solving: iteration ${p.iteration} of at most ${p.maxIter}, worst error ${pct2(p.maxError)} (stops at ${pct2(p.tol)})`
-          : 'Rounding to dose classes';
+          : 'Rounding to dose classes');
         paint();
       });
       clearInterval(clock); prog.frac = 1; prog.label = 'Done'; paint();

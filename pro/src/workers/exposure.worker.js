@@ -152,7 +152,7 @@ self.onmessage = (ev) => {
       case 'fracture': {
         // the targets and the short-range operator go to helper workers (srpool.js); the rest runs here
         if (!pool) pool = createSrPool({ spawn: pageSpawn });
-        const proj = { library: project.library, psf: project.psf };
+        const proj = { library: rawLibrary, psf: project.psf };     // as drawn: the core heals each exposure layer on its own
         // in the DSW page (m.native) each request goes first to the native core, through the page; a
         // refusal (null), an error or a reply of the wrong shape falls back to the helper workers
         let nativeUsed = 0;
@@ -182,7 +182,7 @@ self.onmessage = (ev) => {
           } catch { return null; }
         };
         // the writing library comes back with its large cells packed and goes to the page so, transferred
-        fractureCorrectAsync(proj, { ...(m.opts || {}), packed: true }, (p) => self.postMessage({ id: m.id, progress: p }), async (req) => (await viaNative(req)) ?? (req.kind === 'solve' ? null : pool.run(req)))
+        fractureCorrectAsync(proj, { ...(m.opts || {}), packed: true, heal: true }, (p) => self.postMessage({ id: m.id, progress: p }), async (req) => (await viaNative(req)) ?? (req.kind === 'solve' ? null : pool.run(req)))
           .then((w) => reply({ library: w.library, method: w.method, params: w.params, classes: w.classes, stats: { ...w.stats, helpers: pool.size, native: nativeUsed }, controls: w.controls, ms: performance.now() - t0 }, packedTransfer(w.library)))
           .catch((e) => self.postMessage({ id: m.id, ok: false, version, error: e.message || String(e) }));
         break;

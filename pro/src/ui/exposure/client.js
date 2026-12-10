@@ -87,8 +87,8 @@ function withCorrectionWorker(maps, delegate) {
       return localBackend().then((L) => {
         if (!L) return pecClient().request(type, payload, onProgress);
         const ctl = (abort = new AbortController());
-        const opts = { ...(payload && payload.opts), maxPoints: L.maxPoints, desktop: true };
-        return localFracture({ project: { library: packLibrary(healOverlaps(project.library)).packed, psf: project.psf }, opts }, onProgress, ctl.signal)
+        const opts = { ...(payload && payload.opts), maxPoints: L.maxPoints, desktop: true, heal: true };
+        return localFracture({ project: { library: packLibrary(project.library).packed, psf: project.psf }, opts }, onProgress, ctl.signal)   // as drawn: healed per layer in the core
           .catch((e) => { throw ctl.signal.aborted ? new Error('Cancelled') : e; })
           .finally(() => { if (abort === ctl) abort = null; });
       });

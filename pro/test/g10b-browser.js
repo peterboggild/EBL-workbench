@@ -121,7 +121,9 @@ try {
   await page.clickEl('#tabs button[data-tab="psf"]');
   await page.clickEl('#psfKeep');
   await page.clickEl('#tabs button[data-tab="analysis"]');
-  check('a PSF kept in the PSF tab becomes a third scenario', await waitFor(`${allDone} && /PSF: /.test(document.getElementById('anTable').innerText)`, 60000));
+  const tKeep = Date.now();
+  check('a PSF kept in the PSF tab becomes a third scenario', await waitFor(`${allDone} && /PSF: /.test(document.getElementById('anTable').innerText)`, 60000) && console.log(`    (third scenario after ${((Date.now() - tKeep) / 1000).toFixed(1)} s)`) === undefined,
+    await ev(`(document.getElementById('anTable').innerText || '').replace(/\\s+/g, ' ').slice(0, 400) + ' | status: ' + JSON.stringify(document.getElementById('anStatus').textContent) + ' | results: ' + __workbench.analysisTab._test.results().size + ' all R: ' + [...__workbench.analysisTab._test.results().values()].every((r) => r.R)`));
   const nb = await ev(`window.__blobs.length`);
   await page.clickEl('#anCsv');
   check('CSV exported', await waitFor(`window.__blobs.length === ${nb + 1}`));

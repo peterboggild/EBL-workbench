@@ -109,4 +109,4 @@ try {
 } catch (e) {
   check('browser run completed', false, String(e && e.stack || e));
 } finally { await page.close(); }
-summary('G21 SQUID example, ALD, oxidation, UV layers');
+process.exitCode = summary('G21 SQUID example, ALD, oxidation, UV layers') ? 1 : 0;

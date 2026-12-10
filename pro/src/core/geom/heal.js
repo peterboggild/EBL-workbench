@@ -25,7 +25,8 @@ import { booleanObjects, componentShapes, componentsArea, components, objectPath
 
 export function healOverlaps(lib, stats = null) {
   const off = new Set(lib.layers.filter((l) => !isExposedPurpose(l.purpose)).map((l) => l.key));
-  const exposed = lib.onlyLayer ? (k) => k === lib.onlyLayer : (k) => !off.has(k);     // one layer alone: only its own overlaps
+  const only = lib.onlyLayers ? new Set(lib.onlyLayers) : null;
+  const exposed = lib.onlyLayer ? (k) => k === lib.onlyLayer : only ? (k) => only.has(k) : (k) => !off.has(k);     // one layer (or one exposure) alone: only its own overlaps
   let changed = false; const cells = {};
   for (const [name, cell] of Object.entries(lib.cells)) {
     const shapes = isPackedCell(cell) || !cell.shapes || cell.shapes.length < 2 ? null : healCell(cell.shapes, exposed, stats);
@@ -74,7 +75,13 @@ function healCell(shapes, exposed, stats) {
     // the pieces keep the object's key: one piece of a single shape keeps its id; otherwise they form one group under the key
     if (out.length === 1 && !src.groupId) { out[0].id = src.id; out[0].groupId = null; } else for (const s of out) s.groupId = o.key;
     replace.set(o.key, out);
-    if (stats) { stats.objects = (stats.objects || 0) + 1; stats.area = (stats.area || 0) + (before - after); }
+    if (stats) {
+      stats.objects = (stats.objects || 0) + 1; stats.area = (stats.area || 0) + (before - after);
+      // an overlap of two different layers healed as one exposure: worth a word (two lithography steps
+      // set to the same exposure lose one layer where they cross)
+      const other = [...new Set(o.beaters.map((b) => b.members[0].layer).filter((k) => k !== src.layer))];
+      if (other.length) { stats.crossLayer = (stats.crossLayer || 0) + 1; stats.crossPairs ||= []; for (const k of other) { const p = [src.layer, k].sort().join(' + '); if (!stats.crossPairs.includes(p)) stats.crossPairs.push(p); } }
+    }
   }
   if (!replace.size) return null;
   const res = [], done = new Set();

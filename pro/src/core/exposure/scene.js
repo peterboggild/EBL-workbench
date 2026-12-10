@@ -14,10 +14,15 @@ import { isPackedCell, valAt, shapeAt, packedBBox } from '../geom/pack.js';
 // writes the layers of the layout one after the other (Fab Studio's Expose step, onlyLayerOf below)
 export const exposedLayer = (lib) => {
   if (lib.onlyLayer) { const only = lib.onlyLayer; return (key) => key === only; }
+  if (lib.onlyLayers) { const only = new Set(lib.onlyLayers); return (key) => only.has(key); }
   const off = new Set(lib.layers.filter((l) => !isExposedPurpose(l.purpose)).map((l) => l.key));
   return (key) => !off.has(key);
 };
 export const onlyLayerOf = (lib, layer) => (layer ? { ...lib, onlyLayer: layer } : lib);
+// the layers of one exposure alone (the fractured correction, one run per exposure)
+export const onlyLayersOf = (lib, layers) => ({ ...lib, onlyLayers: [...layers] });
+// a layer's exposure: layers with the same number are written together, in one resist (default 1)
+export const exposureOf = (l) => (l && Number.isInteger(l.exposure) && l.exposure > 1 ? l.exposure : 1);
 
 // Placement parameters of a similarity transform (rotation, uniform scale, optional mirror).
 export function placementOf(T) {

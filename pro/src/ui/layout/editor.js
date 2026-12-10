@@ -947,7 +947,7 @@ export function createLayoutEditor(app) {
       + `<input type="color" value="${esc(l.color)}">`
       + `<span class="grow"><input class="name" value="${esc(l.name)}"></span>`
       + `<input class="key" value="${esc(l.key)}" title="GDS layer/datatype">`
-      + `<span class="meta"${l.purpose === 'uv' ? ' title="Written by UV lithography (maskless aligner or photomask): not part of the e-beam exposure, PEC or writing data. Fab Studio\'s Expose (UV) step prints it as a mask."' : ''}>${l.purpose === 'marker' ? 'marker' : l.purpose === 'device' ? 'device' : l.purpose === 'hres' ? 'PEC zone' : l.purpose === 'uv' ? 'UV' : l.pec === 'high' ? 'high PEC' : ''}</span></div>`).join('');
+      + `<span class="meta"${l.purpose === 'uv' ? ' title="Written by UV lithography (maskless aligner or photomask): not part of the e-beam exposure, PEC or writing data. Fab Studio\'s Expose (UV) step prints it as a mask."' : ''}>${l.purpose === 'marker' ? 'marker' : l.purpose === 'device' ? 'device' : l.purpose === 'hres' ? 'PEC zone' : l.purpose === 'uv' ? 'UV' : [l.pec === 'high' ? 'high PEC' : '', l.exposure > 1 ? `exposure ${l.exposure}` : ''].filter(Boolean).join(' · ')}</span></div>`).join('');
     updateLayerBeam();
   }
   // beam step and current of the active layer (only exposed layers are written; defaults 5 nm, 2 nA)
@@ -957,6 +957,7 @@ export function createLayoutEditor(app) {
     $('layerStep').value = written ? (l.step ?? 5) : ''; $('layerCur').value = written ? (l.current ?? 2) : '';
     $('layerStep').disabled = $('layerCur').disabled = !written;
     $('layerPec').value = written && l.pec === 'high' ? 'high' : 'standard'; $('layerPec').disabled = !written;
+    $('layerExp').value = written ? (l.exposure ?? 1) : ''; $('layerExp').disabled = !written;
   }
 
   // ---------------------------------------------------------------- edits
@@ -2255,6 +2256,14 @@ export function createLayoutEditor(app) {
   $('layerPec').addEventListener('change', () => {
     const l = lib().layers.find((o) => o.key === ed.activeLayer); if (!l) return;
     if ($('layerPec').value === 'high') l.pec = 'high'; else delete l.pec;
+    updateLayerList(); changed('layers');
+  });
+  // which exposure the layer belongs to (1 = the first; another number = a separate lithography step)
+  $('layerExp').addEventListener('change', () => {
+    const l = lib().layers.find((o) => o.key === ed.activeLayer); if (!l) return;
+    const v = parseInt($('layerExp').value, 10);
+    if (Number.isInteger(v) && v > 1) l.exposure = v; else delete l.exposure;
+    $('layerExp').value = l.exposure ?? 1;
     updateLayerList(); changed('layers');
   });
   const setAllVisible = (v) => { for (const l of lib().layers) l.visible = v; if (!v) ed.selection.clear(); updateLayerList(); updateSelectionUI(); changed(v ? 'all layers shown' : 'all layers hidden'); };

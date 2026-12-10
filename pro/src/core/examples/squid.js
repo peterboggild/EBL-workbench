@@ -156,7 +156,7 @@ export function squidLibrary() {
   lib.layers = [
     { key: L_UV, name: 'Electrodes — MLA, Ti/Au lift-off', color: '#c99a06', visible: true, purpose: 'uv' },
     { key: L_E1, name: 'Junction layer 1 — EBL I, Al', color: '#2f6fd6', visible: true, purpose: 'exposure' },
-    { key: L_E2, name: 'Junction layer 2 — EBL II, Al', color: '#d6532f', visible: true, purpose: 'exposure' },
+    { key: L_E2, name: 'Junction layer 2 — EBL II, Al', color: '#d6532f', visible: true, purpose: 'exposure', exposure: 2 },   // a new resist after EBL I's lift-off
     { key: L_MARK, name: 'Wafer, chips, dicing lanes (not exposed)', color: '#7a7a7a', visible: true, purpose: 'marker' },
     { key: DEVICE_LAYER, name: 'Device areas (Fab Studio)', color: '#c9a400', visible: true, purpose: 'device' },
     { key: HRES_LAYER, name: 'High-resolution PEC zones', color: '#d0368a', visible: true, purpose: 'hres' },

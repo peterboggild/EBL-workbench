@@ -57,4 +57,4 @@ try {
 } catch (e) {
   check('browser run completed', false, String(e && e.stack || e));
 } finally { await page.close(); }
-summary('G19 layers in Fab Studio, overlaps in the page');
+process.exitCode = summary('G19 layers in Fab Studio, overlaps in the page') ? 1 : 0;

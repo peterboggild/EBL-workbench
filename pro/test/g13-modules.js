@@ -134,4 +134,4 @@ try {
   for (const s of servers) s.kill();
   await page.close();
 }
-summary('G13 modules');
+process.exitCode = summary('G13 modules') ? 1 : 0;

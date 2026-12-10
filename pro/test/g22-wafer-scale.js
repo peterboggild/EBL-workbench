@@ -88,8 +88,13 @@ section('The SQUID wafer');
   const chip = projectFromJSON(fs.readFileSync(file, 'utf8')); chip.library.top = 'CHIP';
   let t = Date.now(); const rc = fractureCorrect(chip, { range: 'long' }); const tc = Date.now() - t;
   t = Date.now(); const rw = fractureCorrect(p, { range: 'long' }); const tw = Date.now() - t;
-  check('the whole wafer (60 chips × 45 SQUIDs): one class, as many fragments as one chip', rw.stats.arrayClasses === 1 && Math.abs(rw.stats.fragments - rc.stats.fragments) < 0.01 * rc.stats.fragments, `${rw.stats.fragments.toLocaleString()} fragments (chip: ${rc.stats.fragments.toLocaleString()}; before: 5.1 M), ${(tw / 1000).toFixed(1)} s (chip ${(tc / 1000).toFixed(1)} s)`);
-  check('… corrected, with the chip\'s doses (before: every fragment at the base dose 300)', rw.stats.iterations > 1 && rel(rw.stats.doseRange[0], rc.stats.doseRange[0]) < 0.003 && rel(rw.stats.doseRange[1], rc.stats.doseRange[1]) < 0.003, `${rw.stats.doseRange.map((v) => v.toFixed(1)).join('–')} µC/cm² (chip ${rc.stats.doseRange.map((v) => v.toFixed(1)).join('–')})`);
+  // the SQUID's two junction layers are two exposures (2026-12-10): one class per exposure
+  const nExp = rw.stats.exposures ? rw.stats.exposures.length : 1;
+  check('the whole wafer (60 chips × 45 SQUIDs): one class per exposure, as many fragments as one chip', rw.stats.arrayClasses === nExp && Math.abs(rw.stats.fragments - rc.stats.fragments) < 0.01 * rc.stats.fragments, `${rw.stats.fragments.toLocaleString()} fragments (chip: ${rc.stats.fragments.toLocaleString()}; before: 5.1 M), ${(tw / 1000).toFixed(1)} s (chip ${(tc / 1000).toFixed(1)} s)`);
+  // 1 %: the wafer is one context class per exposure, the chip 45, so their interior tiles lie on different
+  // grids and the lowest dose (an interior tile's) differs by up to ~0.5 %; edges, joints, corners and ends are
+  // the same fragments. (Corrected as one exposure the crossing set the minimum and hid this; 0.3 % then.)
+  check('… corrected, with the chip\'s doses (before: every fragment at the base dose 300)', rw.stats.iterations > 1 && rel(rw.stats.doseRange[0], rc.stats.doseRange[0]) < 0.01 && rel(rw.stats.doseRange[1], rc.stats.doseRange[1]) < 0.003, `${rw.stats.doseRange.map((v) => v.toFixed(1)).join('–')} µC/cm² (chip ${rc.stats.doseRange.map((v) => v.toFixed(1)).join('–')})`);
   check('… and the same joints as the chip (patch on wire, arm over wire)', rw.stats.kinds.joint === rc.stats.kinds.joint && rw.stats.kinds.joint > 10000, `${rw.stats.kinds.joint} vs ${rc.stats.kinds.joint}`);
 }
-summary('G22 wafer-scale correction: guard, islands, context classes');
+process.exitCode = summary('G22 wafer-scale correction: guard, islands, context classes') ? 1 : 0;

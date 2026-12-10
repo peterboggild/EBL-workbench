@@ -123,4 +123,4 @@ try {
 } catch (e) {
   check('browser run completed', false, String(e && e.stack || e));
 } finally { await page.close(); }
-summary('G20 2D transfer: flake or continuous film');
+process.exitCode = summary('G20 2D transfer: flake or continuous film') ? 1 : 0;

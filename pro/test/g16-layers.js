@@ -53,4 +53,4 @@ try {
 } catch (e) {
   check('browser run completed', false, String(e && e.stack || e));
 } finally { await page.close(); }
-summary('G16 layers');
+process.exitCode = summary('G16 layers') ? 1 : 0;

@@ -136,4 +136,4 @@ try {
 } catch (e) {
   check('browser run completed', false, String(e && e.stack || e));
 } finally { await page.close(); }
-summary('G23 Fab Studio playback: step through, replay, movie');
+process.exitCode = summary('G23 Fab Studio playback: step through, replay, movie') ? 1 : 0;

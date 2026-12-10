@@ -64,4 +64,4 @@ section('What is left alone');
   const H4 = healOverlaps(L4);
   check('a trimmed shape keeps the writing dose a correction gave it', H4.cells.TOP.shapes[1].writeDose === 137 && H4.cells.TOP.shapes[1].dose === 100);
 }
-summary('G18 overlaps');
+process.exitCode = summary('G18 overlaps') ? 1 : 0;
