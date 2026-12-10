@@ -54,5 +54,6 @@ const config = {
   publish: null,
 };
 const targets = { win: Platform.WINDOWS, mac: Platform.MAC, linux: Platform.LINUX }[plat].createTarget(null, Arch[arch]);
-const files = await build({ targets, config });
+// projectDir: electron-builder reads package.json there (CI runs this from the repository root, which has none)
+const files = await build({ targets, config, projectDir: appDir });
 console.log(files.filter((f) => !f.endsWith('.blockmap')).map((f) => `${f}  ${(fs.statSync(f).size / 1e6).toFixed(1)} MB`).join('\n'));
