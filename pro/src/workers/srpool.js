@@ -85,7 +85,9 @@ function shareOf(lib, bbs, refBB, pts, reach) {
 // (default: a copy of this Web Worker; the desktop backend passes worker threads). opts.size: helpers.
 export function createSrPool(opts = {}) {
   const hc = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
-  const size = opts.size || Math.max(1, Math.min(16, hc - 2));
+  // every logical core but two (the page and the correction's own worker); no fixed cap since 2026-12-10
+  // (it was 16, which left a big workstation's cores idle)
+  const size = opts.size || Math.max(1, hc - 2);
   const spawn = opts.spawn || (() => {
     const w = new Worker(self.location.href);
     return { post: (m, t) => w.postMessage(m, t), onMessage: (fn) => { w.onmessage = (ev) => fn(ev.data); }, onError: (fn) => { w.onerror = (e) => fn(e.message || 'helper worker failed'); }, terminate: () => w.terminate() };

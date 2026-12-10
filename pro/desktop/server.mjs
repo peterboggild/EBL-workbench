@@ -30,7 +30,9 @@ const PAGE = 'EBL Workbench.html';
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : d; };
 const PORT = +(arg('--port', process.env.EBW_PORT || 8095));
 const CORES = os.availableParallelism ? os.availableParallelism() : os.cpus().length;
-const HELPERS = +(process.env.EBW_HELPERS || Math.max(1, Math.min(16, CORES - 2)));
+// every logical core but two, no fixed cap since 2026-12-10 (it was 16); each run still takes at most one
+// helper per 1.5 GB of free memory (below), which is what keeps a large correction inside the machine
+const HELPERS = +(process.env.EBW_HELPERS || Math.max(1, CORES - 2));
 const MEM = os.totalmem();
 // heap of the correction thread: most of the machine (typed arrays live outside it and count against RAM only)
 const PEC_HEAP_MB = Math.floor((MEM / 1048576) * 0.6);

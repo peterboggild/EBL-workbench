@@ -14,7 +14,9 @@ function mcWorkerUrl() {
   return workerUrl;
 }
 
-export const defaultThreads = () => Math.max(1, Math.min(32, (navigator.hardwareConcurrency || 4) - 1));
+// every logical thread but one (hyper-threads count: a 16-core / 32-thread PC runs 31); no cap of 32 since 2026-12-10
+export const MAX_THREADS = 256;
+export const defaultThreads = () => Math.max(1, Math.min(MAX_THREADS, (navigator.hardwareConcurrency || 4) - 1));
 
 // opts: maxElectrons, targetErr (relative error of the halo energy, 0 = off), minElectrons,
 //       seed, threads, onProgress({acc, summary, tailErr, rate, elapsed})

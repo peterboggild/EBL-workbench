@@ -1720,7 +1720,7 @@ backend with the C++ core, for real e-beam work, no DSW). DSW is to be retired o
      while fracturing — free commit touched 0 on this PC (31 GB RAM, a small page file: 39 GB commit).
      Now a request is built, checked against `os.freemem()` (refused with a message if it needs more than
      is free: 3 × its size + 1 GB), encoded and dropped before the wait; the helper count is chosen per run
-     from the free memory (one per 1.5 GB, 2–16); a failed core request larger than 3 M points stops the
+     from the free memory (one per 1.5 GB, at least 2, at most cores − 2; the fixed cap of 16 was lifted 2026-12-10); a failed core request larger than 3 M points stops the
      run instead of falling back to JavaScript (ChipV11's contour sent to JS took the machine to its last GB).
 - **Test hooks**: `EBW_CORE_FAIL_OOM=<type>`; hello reports the page core's pid (gp3 kills only its own).
 - **Pro in the page**: the title bar shows **PRO · n threads** (tooltip: what runs where) and the window

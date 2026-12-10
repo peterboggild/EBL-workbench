@@ -107,7 +107,7 @@ export function createPsfTab(app) {
               <div><div class="label">Stop at tail error (%) <span class="q" data-tip="The run stops when the relative statistical error of the energy deposited beyond 100 nm (what β and η are fitted from) falls below this. 1 % is plenty for proximity correction.">?</span></div><input class="field" id="mcErr" type="number" min="0" step="0.5"></div>
               <div><div class="label">Cut-off energy (keV) <span class="q" data-tip="Electrons below this energy deposit what is left on the spot. 0.5 keV ≈ a 10 nm range in PMMA, well under the α floor.">?</span></div><input class="field" id="mcEcut" type="number" min="0.1" step="0.1"></div>
               <div><div class="label">Physics <span class="q" data-tip="<b>Corrected, fast secondaries</b> (default): relativistic screened Rutherford per element with the McKinley–Feshbach Mott factor, ICRU 37 stopping (Joy–Luo below 10 keV); collisions above 1 keV are Møller events whose knock-on electrons are tracked — they carry energy 0.05–1 µm sideways, the PSF's mid-range term.<br><b>Corrected, CSDA only</b>: the same, but all energy loss deposited on the track (no mid-range; the forward core too strong).<br><b>Old simulator</b>: the physics of sim-scattering.html (non-relativistic elastic, its stopping formula, a mean atom for compounds) — β comes out about 20 % too wide at 100 keV. Kept to show the difference.">?</span></div><select class="field" id="mcPhysics"><option value="default">corrected, fast secondaries</option><option value="csda">corrected, CSDA only</option><option value="legacy">old simulator</option></select></div>
-              <div><div class="label">Threads</div><input class="field" id="mcThreads" type="number" min="1" max="32" step="1"></div>
+              <div><div class="label">Threads</div><input class="field" id="mcThreads" type="number" min="1" max="256" step="1"></div>
               <div><div class="label">Seed</div><input class="field" id="mcSeed" type="number" min="1" step="1"></div>
             </div>
           </details>
@@ -299,7 +299,7 @@ export function createPsfTab(app) {
     m.film = $('mcFilm').value; m.filmNm = Math.max(1, num('mcFilmNm') ?? 20); m.substrate = $('mcSub').value;
     m.maxElectrons = Math.max(1000, Math.round(num('mcMaxN') ?? 2e5)); m.targetErrPct = Math.max(0, num('mcErr') ?? 1);
     m.Ecut = Math.min(m.energyKeV / 4, Math.max(0.1, num('mcEcut') ?? 0.5)); m.physics = $('mcPhysics').value;
-    const th = Math.round(num('mcThreads') ?? 0); m.threads = th >= 1 && th !== defaultThreads() ? Math.min(32, th) : null;
+    const th = Math.round(num('mcThreads') ?? 0); m.threads = th >= 1 && th !== defaultThreads() ? Math.min(256, th) : null;
     m.seed = Math.max(1, Math.round(num('mcSeed') ?? 1));
     $('mcFilmNm').disabled = !m.film;
     // the fields show the values actually used (E16: 0 keV silently became 1 keV)
