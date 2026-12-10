@@ -108,6 +108,7 @@ export function createPsfTab(app) {
               <div><div class="label">Cut-off energy (keV) <span class="q" data-tip="Electrons below this energy deposit what is left on the spot. 0.5 keV ≈ a 10 nm range in PMMA, well under the α floor.">?</span></div><input class="field" id="mcEcut" type="number" min="0.1" step="0.1"></div>
               <div><div class="label">Physics <span class="q" data-tip="<b>Corrected, fast secondaries</b> (default): relativistic screened Rutherford per element with the McKinley–Feshbach Mott factor, ICRU 37 stopping (Joy–Luo below 10 keV); collisions above 1 keV are Møller events whose knock-on electrons are tracked — they carry energy 0.05–1 µm sideways, the PSF's mid-range term.<br><b>Corrected, CSDA only</b>: the same, but all energy loss deposited on the track (no mid-range; the forward core too strong).<br><b>Old simulator</b>: the physics of sim-scattering.html (non-relativistic elastic, its stopping formula, a mean atom for compounds) — β comes out about 20 % too wide at 100 keV. Kept to show the difference.">?</span></div><select class="field" id="mcPhysics"><option value="default">corrected, fast secondaries</option><option value="csda">corrected, CSDA only</option><option value="legacy">old simulator</option></select></div>
               <div><div class="label">Threads</div><input class="field" id="mcThreads" type="number" min="1" max="256" step="1"></div>
+              <div><div class="label">Engine <span class="q" data-tip="<b>C++ (WebAssembly)</b> (default): the Monte Carlo of EBL Workbench Pro's native core, compiled to WebAssembly and run in every worker of the browser — the same physics and the same batches as JavaScript, faster. <b>JavaScript</b>: the Monte Carlo written in JavaScript, as before. Pro uses its native core either way.">?</span></div><select class="field" id="mcEngine"><option value="wasm">C++ (WebAssembly)</option><option value="js">JavaScript</option></select></div>
               <div><div class="label">Seed</div><input class="field" id="mcSeed" type="number" min="1" step="1"></div>
             </div>
           </details>
@@ -185,7 +186,7 @@ export function createPsfTab(app) {
     $('mcKeV').value = m.energyKeV; $('mcBeamA').value = m.beamA; $('mcResist').value = m.resist; $('mcResistNm').value = m.resistNm;
     $('mcFilm').value = m.film; $('mcFilmNm').value = m.filmNm; $('mcFilmNm').disabled = !m.film; $('mcSub').value = m.substrate;
     $('mcFitModel').value = s.mc?.model || m.model; $('mcMaxN').value = m.maxElectrons; $('mcErr').value = m.targetErrPct;
-    $('mcEcut').value = m.Ecut; $('mcPhysics').value = m.physics; $('mcThreads').value = m.threads ?? defaultThreads(); $('mcSeed').value = m.seed;
+    $('mcEcut').value = m.Ecut; $('mcPhysics').value = m.physics; $('mcThreads').value = m.threads ?? defaultThreads(); $('mcSeed').value = m.seed; $('mcEngine').value = m.engine === 'js' ? 'js' : 'wasm';
     $('mcUseFit').checked = !!s.mc?.useFit; $('mcUseFit').disabled = !s.mc;
     $('trajOn').checked = !!m.trajOn; $('trajN').value = m.trajN; $('trajDep').checked = !!m.trajDep; $('trajDepN').value = m.trajDepN;
     $('trajPanel').style.display = s.mode === 'mc' ? '' : 'none'; $('psfCols').classList.toggle('two', s.mode === 'mc');
@@ -301,6 +302,7 @@ export function createPsfTab(app) {
     m.Ecut = Math.min(m.energyKeV / 4, Math.max(0.1, num('mcEcut') ?? 0.5)); m.physics = $('mcPhysics').value;
     const th = Math.round(num('mcThreads') ?? 0); m.threads = th >= 1 && th !== defaultThreads() ? Math.min(256, th) : null;
     m.seed = Math.max(1, Math.round(num('mcSeed') ?? 1));
+    m.engine = $('mcEngine').value === 'js' ? 'js' : 'wasm';
     $('mcFilmNm').disabled = !m.film;
     // the fields show the values actually used (E16: 0 keV silently became 1 keV)
     for (const [id, v] of [['mcKeV', m.energyKeV], ['mcBeamA', m.beamA], ['mcResistNm', m.resistNm], ['mcFilmNm', m.filmNm], ['mcMaxN', m.maxElectrons], ['mcErr', m.targetErrPct], ['mcEcut', m.Ecut], ['mcSeed', m.seed]]) {
@@ -308,7 +310,7 @@ export function createPsfTab(app) {
     }
     return m;
   };
-  for (const id of ['mcKeV', 'mcBeamA', 'mcResist', 'mcResistNm', 'mcFilm', 'mcFilmNm', 'mcSub', 'mcMaxN', 'mcErr', 'mcEcut', 'mcPhysics', 'mcThreads', 'mcSeed']) {
+  for (const id of ['mcKeV', 'mcBeamA', 'mcResist', 'mcResistNm', 'mcFilm', 'mcFilmNm', 'mcSub', 'mcMaxN', 'mcErr', 'mcEcut', 'mcPhysics', 'mcThreads', 'mcSeed', 'mcEngine']) {
     $(id).addEventListener('change', () => { readMC(); app.markDirty?.('MC settings'); mcStale(); updateTraj(); });
   }
   // the stored result no longer matches the inputs: say so (the result stays in use until a new run)
@@ -332,10 +334,10 @@ export function createPsfTab(app) {
     try {
       mcRun = runMonteCarlo(cfg, {
         maxElectrons: m.maxElectrons, targetErr: m.targetErrPct / 100, minElectrons: Math.min(m.maxElectrons, 10000),
-        seed: m.seed, threads: m.threads ?? defaultThreads(),
+        seed: m.seed, threads: m.threads ?? defaultThreads(), engine: m.engine === 'js' ? 'js' : 'wasm',
         onProgress: (p) => {
           const te = Number.isFinite(p.tailErr) ? (100 * p.tailErr).toFixed(2) + ' %' : '—';
-          $('mcProgress').innerHTML = `${fmtN(p.acc.n)} electrons · ${fmtN(Math.round(p.rate))} e⁻/s · ${p.elapsed.toFixed(1)} s · tail error <b>${te}</b> · η<sub>BSE</sub> ${p.summary.eta_BSE.toFixed(3)}`;
+          $('mcProgress').innerHTML = `${fmtN(p.acc.n)} electrons · ${fmtN(Math.round(p.rate))} e⁻/s · ${p.elapsed.toFixed(1)} s · tail error <b>${te}</b> · η<sub>BSE</sub> ${p.summary.eta_BSE.toFixed(3)}${p.engine ? ` · ${p.engine === 'wasm' ? 'C++ (WebAssembly)' : p.engine === 'js' ? 'JavaScript' : 'C++ and JavaScript'}` : ''}${p.notes?.length ? ` <span style="color:#a60">${esc(p.notes[0])}</span>` : ''}`;
           const now = performance.now();
           if (now - lastLive > 800 && p.acc.n >= 2000) {   // live curve (no fit: cheap)
             lastLive = now;
@@ -347,7 +349,7 @@ export function createPsfTab(app) {
     } catch (e) { mcDone(); $('mcProgress').innerHTML = `<span style="color:#c00">${esc(e.message)}</span>`; return; }
     mcRun.promise.then(({ acc, stopped }) => {
       const s = st(), model = mcSt().model;
-      const psf = toPSF(acc, { model, objective: 'energy', meta: { config: cfg, physics: m.physics, ms: Math.round(acc.ms) } });
+      const psf = toPSF(acc, { model, objective: 'energy', meta: { config: cfg, physics: m.physics, ms: Math.round(acc.ms), engine: acc.engine || 'native' } });
       const sm = summary(acc);
       s.mc = { r: Array.from(psf.r), f: Array.from(psf.f), relErr: psf.relErr.map((v) => (Number.isFinite(v) ? +v.toPrecision(3) : null)),
         meta: { ...psf.meta, summary: { ...sm, tailErr: tailError(acc), stopped } }, fit: psf.fit, model, objective: 'energy', useFit: !!s.mc?.useFit };

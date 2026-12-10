@@ -1976,3 +1976,15 @@ Peter: "how do I replay the process recipe step by step? I can't find the movie 
 - **Gate:** G23 (25): snapshots, step n from a snapshot = recomputed from the substrate (2D and 3D), back to the exact
   end state, cards, keys, Run step while viewing, Replay, the movie (boxes ftyp/moov/mdat, plays 1920 × 1080), mp4fix
   = Screenshooter's on a real MediaRecorder file.
+
+## 18. Desktop app (Electron) and the Monte Carlo as WebAssembly (2026-12-10)
+
+Peter: "get started on the Electron for Pro approach and WebAssembly… will it still work for Apple computers?",
+then "release unsigned for now" and "go ahead with the packaging and the WebAssembly Monte Carlo". The plan, the
+Apple answer and the stage-by-stage record: `PLAN-ELECTRON-WASM.md`. In short:
+- **Electron** (`electron/`): the same page and backend in an app window; `package.mjs` builds Windows (installer +
+  zip), macOS (dmg, ad hoc signed) and Linux (AppImage) from the assembled Pro folder, in the release workflow.
+  Unsigned (DTU Science Writer and DTU Planner are too): Windows shows "protected your PC" once; the very first start
+  takes ~19 s while Windows checks the new program, later ones ~1 s. Gates GE1 (source or packaged app).
+- **WebAssembly**: the browser version runs in WebKit as iPad/iPhone (gate GW0); the Monte Carlo of the native core
+  runs as WebAssembly in each MC worker, identical results, ×3 (gate GW2). Next: the short-range operator and solve.

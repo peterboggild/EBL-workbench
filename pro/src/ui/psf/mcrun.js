@@ -19,10 +19,12 @@ export const MAX_THREADS = 256;
 export const defaultThreads = () => Math.max(1, Math.min(MAX_THREADS, (navigator.hardwareConcurrency || 4) - 1));
 
 // opts: maxElectrons, targetErr (relative error of the halo energy, 0 = off), minElectrons,
-//       seed, threads, onProgress({acc, summary, tailErr, rate, elapsed})
+//       seed, threads, engine ('wasm' default: the C++ Monte Carlo as WebAssembly in each worker; 'js'),
+//       onProgress({acc, summary, tailErr, rate, elapsed, engine})
 function runWorkers(cfg, opts = {}) {
-  const { maxElectrons = 100000, targetErr = 0.01, minElectrons = 10000, seed = 1, threads = defaultThreads(), onProgress } = opts;
+  const { maxElectrons = 100000, targetErr = 0.01, minElectrons = 10000, seed = 1, threads = defaultThreads(), engine = 'wasm', onProgress } = opts;
   const t = createTransport(cfg);                 // for the tally layout (edges, bins)
+  const engines = new Set(), notes = new Set();   // what the workers ran: 'wasm' and/or 'js'
   const acc = makeAccumulator(t);
   const perBatch = Math.max(100, Math.min(2000, Math.round(40000 / cfg.E0)));
   const nBatches = Math.ceil(maxElectrons / perBatch);
@@ -37,7 +39,8 @@ function runWorkers(cfg, opts = {}) {
     if (!force && now - lastReport < 400) return;
     lastReport = now;
     const elapsed = (now - t0) / 1000;
-    onProgress?.({ acc, summary: summary(acc), tailErr: tailError(acc), rate: acc.n / Math.max(elapsed, 1e-3), elapsed, batches: nBatches, done: next });
+    acc.engine = [...engines].join('+') || null;
+    onProgress?.({ acc, summary: summary(acc), tailErr: tailError(acc), rate: acc.n / Math.max(elapsed, 1e-3), elapsed, batches: nBatches, done: next, engine: acc.engine, notes: [...notes] });
   };
   const finish = () => {
     if (done) return;
@@ -60,15 +63,15 @@ function runWorkers(cfg, opts = {}) {
       const w = new Worker(url);
       w.onmessage = (ev) => {
         const m = ev.data;
-        if (m.type === 'ready') { feed(w); return; }
+        if (m.type === 'ready') { engines.add(m.engine); if (m.note) notes.add(m.note); feed(w); return; }
         if (m.type === 'error') { stopped = true; for (const x of workers) x.terminate(); rejectRun(new Error(m.error)); return; }
         outstanding--;
-        addBatch(acc, m.b);
+        if (m.type === 'agg') addAggregate(acc, m.a); else addBatch(acc, m.b);
         report();
         feed(w);
       };
       w.onerror = (e) => { stopped = true; rejectRun(new Error(e.message || 'worker error')); };
-      w.postMessage({ type: 'init', cfg });
+      w.postMessage({ type: 'init', cfg, engine });
       workers.push(w);
     }
   } catch (e) { rejectRun(e); }

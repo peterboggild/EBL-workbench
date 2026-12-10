@@ -71,3 +71,12 @@ So the browser version remains the way onto an iPhone or iPad, and must keep wor
   dist-app`, upload dist-app/*.{exe,zip,dmg,AppImage} as a second artifact; the release job attaches them beside the
   zips. Then W2 (Monte Carlo in WebAssembly in the MC workers). The repo clone holds synced but uncommitted changes
   (local.js probe fix, electron/, the plan, GE1, GW0).
+- **W2 done (2026-12-10)** — `native/wasm-mc.cpp` (3 C calls around the core's own `mc::Transport`: init from the
+  same JSON payload as the core's mcInit, batches → the same merged result as its mcBatches, error) +
+  `tools/build-wasm.mjs` (em++ -O3, MODULARIZE, SINGLE_FILE, worker env) → `src/workers/wasm/ebw-mc.cjs` (245 kB,
+  generated, committed: building the page needs no Emscripten). `mc.worker.js` starts it per worker (falls back to
+  JavaScript and says so), `mcrun.js` merges with addAggregate and records the engine; PSF tab: **Engine** (C++
+  WebAssembly default / JavaScript); the result's meta says which ran ('native' in Pro). Page +394 kB.
+  Gate **GW2** (9): same seed, 40 000 electrons at 100 kV on CSAR/SiO₂/Si: η_BSE 0.1566 both, β 29.33 µm both, PSF
+  curve bin by bin 0.00 σ — the C++ reproduces the JavaScript trajectories; **× 3.08** (15 400 → 47 400 e⁻/s, 21
+  workers); WebKit as iPad: WebAssembly, the same physics, 40 300 e⁻/s on 8 threads. G4, G4b, G0b, G2b, GP1, GP2 clear.
