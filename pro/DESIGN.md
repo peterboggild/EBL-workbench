@@ -1955,3 +1955,24 @@ the wafer 5.1 M fragments (60 classes, one per chip), 7.5 GB, 107 s — and ever
   the full-PSF run treats EBL I and II as one exposure — and compact fragment storage (7).
 - **Gate:** G22 (14): the guard, islands = each alone, lrOperator on islands, sharing on a mini wafer = one device
   alone, islands carry it without sharing, joints in one-row arrays, dense arrays unchanged, the SQUID wafer.
+
+## 17. Fab Studio playback: step through, replay, movie (2026-12-10)
+
+Peter: "how do I replay the process recipe step by step? I can't find the movie function" (the standalone studio's
+▶ Replay and 🎬 Export movie were never ported), then "go ahead, build all three".
+- **The sample after any step** (`showAfter(n)`, 0 = the substrate): the 👁 on a flow card, ⏮ ◀ ▶ ⏭, a slider, ← → Home
+  End. The engine's state after each step is captured during replay and Run step within 400 MB (`cacheSnap`; a 2D
+  cut: every step, the SQUID 3D block: every 2nd); step n = the nearest snapshot at or before n, run forward by the
+  replay's own path (`runFlowStep`: layout dose, KOH on the native core). Requests are queued and coalesced (a dragged
+  slider). The card shown is outlined blue, later ones dimmed, the label says which step with *back to the end*.
+  While a step is shown the engine holds it; Run step, every edit (they replay), Build sample, another flow or
+  project return to the whole flow first (`leaveView` / `dropView`), so editing always acts on the whole flow.
+- **▶ Replay**: from the step shown (or the substrate) to the end, 0.5–3 s per step, ⏹ stops.
+- **🎬 Movie**: 1920 × 1080 of the view on screen (cross-section or 3D), the step's headline and the flow name under
+  it, each step held for the chosen time at 15 fps; the recorder pauses while a step is computed. MP4 where Chromium
+  records it — rewritten from fragmented to ordinary by `ui/fab/mp4fix.js`, a port of Screenshooter's (byte-identical,
+  gate) because PowerPoint refuses the fragmented form; WebM elsewhere. The SQUID 2D flow: 25 frames, 0.28 MB;
+  inserted into PowerPoint over COM as a movie (14.9 s).
+- **Gate:** G23 (25): snapshots, step n from a snapshot = recomputed from the substrate (2D and 3D), back to the exact
+  end state, cards, keys, Run step while viewing, Replay, the movie (boxes ftyp/moov/mdat, plays 1920 × 1080), mp4fix
+  = Screenshooter's on a real MediaRecorder file.

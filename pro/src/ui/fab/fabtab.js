@@ -16,6 +16,7 @@ import { drawCrossSection, sliceThumbData, thumbURL } from './render2d.js';
 import { createIso } from './iso3d.js';
 import { staleOverlay } from '../stale.js';
 import { createMaskEditor, MASK_EDITOR_CSS } from './maskeditor.js';
+import { defragmentMP4 } from './mp4fix.js';
 import { WAFER_SURFACES, WAFER_FLAT_LIST, flatLabelOf, normalizeWafer, waferBasis, dirLabel, kohRateModel } from '../../core/fab/crystal.js';
 import { kohPayload, kohPayloadRaw } from '../../core/fab/koh.js';
 import { KOH_METHODS } from '../../core/fab/kohrun.js';
@@ -109,6 +110,17 @@ export function createFabTab(app) {
       <div class="canvas-wrap" id="fabWrap">
         <canvas id="fabCanvas2d" style="display:block;width:100%;height:max(440px, calc(100vh - 250px));"></canvas>
         <canvas id="fabCanvas3d" style="display:none;width:100%;height:max(440px, calc(100vh - 250px));cursor:grab;"></canvas>
+      </div>
+      <div class="fab-play" id="fabPlay">
+        <button class="btn small" id="fabPlayFirst" title="The substrate, before step 1 (Home)">⏮</button>
+        <button class="btn small" id="fabPlayPrev" title="One step back (←)">◀</button>
+        <button class="btn small primary" id="fabPlayGo" title="Replay the flow step by step: from the step shown, or from the substrate when the whole flow is shown">▶ Replay</button>
+        <button class="btn small" id="fabPlayNext" title="One step forward (→)">▶</button>
+        <button class="btn small" id="fabPlayLast" title="The end of the flow, every step (End)">⏭</button>
+        <input type="range" id="fabPlayPos" min="0" max="0" value="0" step="1" title="Show the sample after this step">
+        <label class="row" style="gap:4px;" title="How long each step is shown, in the replay and in the movie">per step <select class="field" id="fabPlaySpeed" style="width:auto;"><option value="0.5">0.5 s</option><option value="1">1 s</option><option value="1.5" selected>1.5 s</option><option value="2">2 s</option><option value="3">3 s</option></select></label>
+        <button class="btn small" id="fabMovie" title="A movie of the flow, one step after another, of the view on screen (cross-section or 3D) with each step's name under it: MP4 (opens in PowerPoint) or WebM where the browser cannot write MP4">🎬 Movie</button>
+        <div class="lbl" id="fabPlayLbl"></div>
       </div>
       <div class="statusbar"><span id="fabHover">—</span></div>
       <div class="panel" style="margin-top:10px;">
@@ -293,6 +305,7 @@ export function createFabTab(app) {
     return rows > MAX_ROWS ? `The stack would be ${rows.toLocaleString()} voxel rows tall (limit ${MAX_ROWS.toLocaleString()}): use a thinner substrate (only the top few hundred nm matter) or a larger vertical voxel.` : null;
   }
   function buildFromForm(keepFlow = false) {
+    dropView();
     const smp = describeSample();
     if (!smp) return false;
     st.sample = smp;
@@ -795,6 +808,7 @@ export function createFabTab(app) {
   const kohWhere = () => { const n = nativeCore(); return n && n.connected && n.supports.has('kohEtch') ? ' on the native core' : ''; };
   async function runStep() {
     if (!st.built) { toast('Build the sample first.'); return; }
+    if (st.viewing || viewBusy) await leaveView();              // a step is added to the whole flow
     const type = $('fabStep').value, params = readParams(type);
     if (st.insertIdx >= 0) {                          // insert in the middle: replay the whole flow
       const f = st.flow.map((s) => ({ type: s.type, params: s.params }));
@@ -815,7 +829,7 @@ export function createFabTab(app) {
       const r = eng.run(type, params, ctx);
       if (!r.ok) { st.history.pop(); $('fabStatus').innerHTML = `<span style="color:#c00">${esc(r.msg)}</span>`; }
       else {
-        st.flow.push({ type, params: r.params, ok: true, uncertain: !!r.uncertain, modelled: r.modelled || null, regime: r.regime || null }); st.thumbs.push(sliceThumbData(eng.state));
+        st.flow.push({ type, params: r.params, ok: true, uncertain: !!r.uncertain, modelled: r.modelled || null, regime: r.regime || null }); st.thumbs.push(sliceThumbData(eng.state)); cacheSnap(st.flow.length);
         if (type === 'spinresist' && app.project.settings?.fabResist) { delete app.project.settings.fabResist; app.markDirty(); }   // the hand-over from the Resists tab is used
         $('fabStatus').textContent = r.msg || 'Done.';
         if (type === 'develop' && (params.scum || 0) > 0) {   // E6: lift-off would silently take all the metal
@@ -831,11 +845,13 @@ export function createFabTab(app) {
   // one frame for the status line to reach the screen before a step that blocks for seconds
   const nextPaint = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
   async function replayAll(flow) {
+    if (st.viewing || viewBusy) await leaveView();
     if (!st.sample) buildFromForm(true);
     if (flow.some((x) => x.type === 'etch_koh')) { $('fabStatus').textContent = `Replaying the flow (its KOH steps take a few seconds${kohWhere()})…`; await nextPaint(); }
     const sub = eng.state.substrate;
     const gen = (st.replayGen = (st.replayGen || 0) + 1);
     eng.buildSubstrate(sub);
+    resetSnaps(); cacheSnap(0);
     const thumb0 = sliceThumbData(eng.state), thumbs = [], out = [];
     for (const step of flow) {
       let ctx;
@@ -846,6 +862,7 @@ export function createFabTab(app) {
       const r = eng.run(step.type, params, ctx);
       out.push({ type: step.type, params: step.params, ok: r.ok, uncertain: !!r.uncertain, modelled: r.modelled || null, regime: r.regime || null, error: ctx?.error || (r.ok ? null : r.msg) || null });
       thumbs.push(sliceThumbData(eng.state));
+      cacheSnap(out.length);
     }
     st.flow = out; st.thumb0 = thumb0; st.thumbs = thumbs;
     const failed = st.flow.filter((e) => !e.ok).length;
@@ -853,6 +870,187 @@ export function createFabTab(app) {
     staleFab.hide();
     renderFlow(); render(); persist();
   }
+  // ---------------------------------------------------------------- playback (2026-12-10)
+  // The sample after any step: ▶ Replay, the step buttons, the slider, the 👁 on a card, ← →, and 🎬 Movie.
+  // The engine's state after each step is kept (capture) within SNAP_BUDGET bytes — a 2D cut: every step, a
+  // large 3D block: every k-th — and the state after step n is the nearest snapshot at or before n, run
+  // forward. While a step is shown the engine holds that state; anything that changes the flow returns to
+  // the end first (leaveView), so editing always works on the whole flow.
+  const SNAP_BUDGET = 400 * 2 ** 20;
+  st.snaps = new Map(); st.snapStride = 1; st.viewing = false; st.viewAt = 0; st.endState = null; st.viewTok = 0; st.playTok = 0; st.recording = false;
+  function resetSnaps() { st.snaps = new Map(); st.snapStride = 1; }
+  function cacheSnap(n) {
+    const b = eng.state.W * eng.state.H * eng.state.D;
+    if (!(b > 0) || n % st.snapStride !== 0) return;
+    while ((st.snaps.size + 1) * b > SNAP_BUDGET && st.snapStride < 1024) {
+      st.snapStride *= 2;
+      for (const k of [...st.snaps.keys()]) if (k % st.snapStride !== 0) st.snaps.delete(k);
+      if (n % st.snapStride !== 0) return;
+    }
+    if ((st.snaps.size + 1) * b <= SNAP_BUDGET) st.snaps.set(n, eng.capture());
+  }
+  // one step on the engine as it is, by the replay's own path (layout dose, KOH on the native core)
+  async function runFlowStep(step) {
+    let ctx;
+    try { ctx = await ctxFor(step); } catch (e) { ctx = { error: e.message }; }
+    if (step.type === 'etch_koh' && !ctx?.error) { const k = await kohNative(step.params); if (k) ctx = { ...(ctx || {}), ...k }; }
+    const params = ctx?.error ? { ...step.params, __blocked: ctx.error } : step.params;
+    return eng.run(step.type, params, ctx);
+  }
+  // showAfter(n): the sample after step n (0 = the substrate, flow length = the whole flow). Requests are
+  // queued and coalesced (a dragged slider asks many times; only the last one counts), one at a time.
+  let viewWant = null, viewBusy = null;
+  function showAfter(n) {
+    viewWant = n;
+    if (!viewBusy) viewBusy = (async () => { try { while (viewWant != null) { const t = viewWant; viewWant = null; await doShow(t); } } finally { viewBusy = null; } })();
+    return viewBusy;
+  }
+  async function doShow(nIn) {
+    if (!st.built) return;
+    const M = st.flow.length, n = Math.max(0, Math.min(M, Math.round(nIn)));
+    if (n === M) { restoreEnd(); return; }
+    if (!st.viewing) { st.endState = eng.capture(); st.viewing = true; }
+    const tok = ++st.viewTok;
+    let k = -1;
+    for (const key of st.snaps.keys()) if (key <= n && key > k) k = key;
+    if (k >= 0) eng.restore(st.snaps.get(k)); else { eng.buildSubstrate(eng.state.substrate); k = 0; }
+    if (n - k > 1) { $('fabPlayLbl').textContent = `Computing the sample after step ${n} (from ${k ? 'step ' + k : 'the substrate'})…`; await nextPaint(); }
+    for (let i = k; i < n; i++) {
+      await runFlowStep(st.flow[i]);
+      if (tok !== st.viewTok) return;                          // a newer request, or the view was dropped
+      if (!st.snaps.has(i + 1)) cacheSnap(i + 1);
+    }
+    st.viewAt = n; render(); renderFlow();
+    document.querySelector(`#fabFlow .fstep[data-i="${n - 1}"]`)?.scrollIntoView({ block: 'nearest' });   // the card shown, in sight
+  }
+  function restoreEnd() {
+    st.viewTok++;
+    if (st.viewing) { eng.restore(st.endState); st.viewing = false; st.endState = null; }
+    st.viewAt = st.flow.length; render(); renderFlow();
+  }
+  // back to the whole flow (before anything that changes it)
+  async function leaveView() {
+    stopPlay(); viewWant = null;
+    if (viewBusy) await viewBusy;
+    if (st.viewing) restoreEnd();
+  }
+  // the engine is rebuilt anyway (a new sample, another project): forget the view and the snapshots
+  function dropView() { st.viewTok++; viewWant = null; st.playTok = 0; st.viewing = false; st.endState = null; resetSnaps(); }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const perStep = () => (+$('fabPlaySpeed').value || 1.5) * 1000;
+  async function play() {
+    if (st.playTok) { stopPlay(); return; }
+    if (!st.built || !st.flow.length) { toast('No steps to replay: build the sample and add steps first.'); return; }
+    const tok = (st.playTok = performance.now() + 1);
+    let n = st.viewing && st.viewAt < st.flow.length ? st.viewAt : 0;
+    syncPlay();
+    while (st.playTok === tok) {
+      const t0 = performance.now();
+      await showAfter(n);
+      if (st.playTok !== tok) return;
+      if (n >= st.flow.length) break;
+      const wait = perStep() - (performance.now() - t0);
+      if (wait > 0) await sleep(wait);
+      n++;
+    }
+    if (st.playTok === tok) { st.playTok = 0; syncPlay(); }
+  }
+  function stopPlay() { if (st.playTok) { st.playTok = 0; syncPlay(); } }
+  const plainText = (h) => String(h).replace(/<br>/g, '; ').replace(/<[^>]+>/g, '');
+  function syncPlay() {
+    const M = st.flow.length, at = st.viewing ? st.viewAt : M, off = !st.built || !M || st.recording;
+    $('fabPlayPos').max = String(M); $('fabPlayPos').value = String(at);
+    for (const id of ['fabPlayFirst', 'fabPlayPrev', 'fabPlayNext', 'fabPlayLast', 'fabPlayPos']) $(id).disabled = off;
+    $('fabPlayFirst').disabled = off || at === 0; $('fabPlayPrev').disabled = off || at === 0;
+    $('fabPlayNext').disabled = off || at === M; $('fabPlayLast').disabled = off || at === M;
+    $('fabPlayGo').disabled = !st.built || !M || st.recording; $('fabPlayGo').textContent = st.playTok ? '⏹ Stop' : '▶ Replay';
+    $('fabMovie').disabled = !st.built || !M || !!st.playTok; $('fabMovie').textContent = st.recording ? '⏹ Stop filming' : '🎬 Movie';
+    const lbl = $('fabPlayLbl');
+    lbl.classList.toggle('viewing', st.viewing);
+    lbl.innerHTML = !st.built || !M ? 'Replay, step through and film the flow once it has steps.'
+      : !st.viewing ? `The whole flow: ${M} step${M === 1 ? '' : 's'}. Step back with ◀ or ←, or press ▶ Replay.`
+      : at === 0 ? `The substrate, before step 1 — <a href="#" id="fabPlayEnd">back to the end</a>`
+      : `After step ${at} of ${M}: ${esc(headline(st.flow[at - 1]))} — <a href="#" id="fabPlayEnd">back to the end</a>`;
+    const e = $('fabPlayEnd'); if (e) e.onclick = (ev) => { ev.preventDefault(); leaveView(); };
+  }
+  $('fabPlayGo').onclick = () => play();
+  $('fabPlayFirst').onclick = () => { stopPlay(); showAfter(0); };
+  $('fabPlayLast').onclick = () => leaveView();
+  $('fabPlayPrev').onclick = () => { stopPlay(); showAfter((st.viewing ? st.viewAt : st.flow.length) - 1); };
+  $('fabPlayNext').onclick = () => { stopPlay(); showAfter((st.viewing ? st.viewAt : st.flow.length) + 1); };
+  $('fabPlayPos').oninput = () => { stopPlay(); showAfter(+$('fabPlayPos').value); };
+  document.addEventListener('keydown', (e) => {
+    if (!app.isTabActive('fab') || modalOpen() || e.ctrlKey || e.metaKey || e.altKey || st.recording) return;
+    const tag = (document.activeElement && document.activeElement.tagName) || '';
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    const k = { ArrowLeft: 'fabPlayPrev', ArrowRight: 'fabPlayNext', Home: 'fabPlayFirst', End: 'fabPlayLast' }[e.key];
+    if (k && !$(k).disabled) { e.preventDefault(); $(k).click(); }
+  });
+  // 🎬 the flow as a movie: 1920 × 1080, the view on screen (cross-section or 3D) with the step's name under it,
+  // each step held for the chosen time. The recorder pauses while a step is computed, so a slow step does not
+  // show as a frozen stretch. Chromium writes a fragmented MP4, which PowerPoint refuses: it is rewritten as
+  // an ordinary one (mp4fix.js). WebM where the browser cannot record MP4 (Firefox).
+  async function exportMovie() {
+    if (st.recording) { st.recording = false; syncPlay(); return; }
+    if (!st.built || !st.flow.length) { toast('No steps to film: build the sample and add steps first.'); return; }
+    if (typeof MediaRecorder === 'undefined' || !HTMLCanvasElement.prototype.captureStream) { toast('This browser cannot record video.'); return; }
+    stopPlay();
+    const FPS = 15, W = 1920, H = 1080, labelH = 130, hold = perStep() / 1000;
+    const mc = document.createElement('canvas'); mc.width = W; mc.height = H;
+    const g = mc.getContext('2d'), stream = mc.captureStream(0), track = stream.getVideoTracks()[0];
+    const fmts = [['video/mp4;codecs=avc1.640028', 'mp4'], ['video/mp4;codecs=avc1.42E01E', 'mp4'], ['video/mp4', 'mp4'], ['video/webm;codecs=vp9', 'webm'], ['video/webm', 'webm']];
+    const fmt = fmts.find(([m]) => MediaRecorder.isTypeSupported(m)) || ['video/webm', 'webm'];
+    const rec = new MediaRecorder(stream, { mimeType: fmt[0], videoBitsPerSecond: 8e6 });
+    const parts = []; rec.ondataavailable = (e) => { if (e.data && e.data.size) parts.push(e.data); };
+    const stopped = new Promise((r) => { rec.onstop = r; });
+    const name = (activeFlow() && activeFlow().name) || 'Process flow', M = st.flow.length;
+    const pend = st.pendingMaps; st.pendingMaps = null;          // no dose preview of the step form in the film
+    const compose = (n) => {
+      const src = st.view === '3d' ? $('fabCanvas3d') : $('fabCanvas2d');
+      g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+      const vh = H - labelH;
+      if (src.width && src.height) { const s = Math.min(W / src.width, vh / src.height), dw = src.width * s, dh = src.height * s; g.drawImage(src, (W - dw) / 2, (vh - dh) / 2, dw, dh); }
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillStyle = '#0f172a'; g.font = 'bold 44px system-ui, Segoe UI, sans-serif';
+      g.fillText(n === 0 ? 'Substrate' : `${n} / ${M}  ·  ${plainText(headline(st.flow[n - 1]))}`, W / 2, vh + 46, W - 80);
+      g.fillStyle = '#475569'; g.font = '28px system-ui, Segoe UI, sans-serif';
+      g.fillText(n === 0 ? `${name}  ·  ${plainText(substrateText())}` : name, W / 2, vh + 98, W - 80);
+    };
+    st.recording = true; syncPlay();
+    let ok = false;
+    try {
+      rec.start(); rec.pause();
+      for (let n = 0; n <= M; n++) {
+        if (!st.recording) break;
+        await showAfter(n); await nextPaint();
+        $('fabPlayLbl').textContent = `Filming: step ${n} of ${M}…`;
+        compose(n); rec.resume();
+        for (let f = 0, nf = Math.max(2, Math.round(hold * FPS)); f < nf; f++) { track.requestFrame(); await sleep(1000 / FPS); }
+        rec.pause();
+      }
+      ok = st.recording;
+      rec.resume(); track.requestFrame(); rec.stop(); await stopped;
+      if (ok) {
+        let blob = new Blob(parts, { type: fmt[0].split(';')[0] });
+        if (fmt[1] === 'mp4') {
+          try { blob = new Blob([defragmentMP4(new Uint8Array(await blob.arrayBuffer()))], { type: 'video/mp4' }); }
+          catch (e) { console.warn('MP4 left fragmented (PowerPoint may refuse it):', e.message); }
+        }
+        const file = `${name.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'process-flow'}.${fmt[1]}`;
+        download(file, blob, blob.type);
+        toast(`Movie saved: ${file} (${(blob.size / 1e6).toFixed(1)} MB, ${M + 1} frames of ${hold} s${fmt[1] === 'mp4' ? ', MP4 for PowerPoint' : ', WebM: this browser cannot record MP4'}).`, 6000);
+      } else toast('Filming stopped: no movie saved.');
+    } catch (e) {
+      toast(`The movie could not be made: ${esc(e.message)}`, 6000);
+      try { if (rec.state !== 'inactive') rec.stop(); } catch { /* already stopped */ }
+    } finally {
+      track.stop(); st.recording = false; st.pendingMaps = pend;
+      await leaveView(); syncPlay();
+    }
+  }
+  $('fabMovie').onclick = () => exportMovie();
+  if (typeof window !== 'undefined') window.__fabPlay = { showAfter, leaveView, play, exportMovie, dropSnaps: () => { if (!st.viewing) resetSnaps(); }, state: () => ({ viewing: st.viewing, viewAt: st.viewAt, snaps: [...st.snaps.keys()], stride: st.snapStride }) };
+
   $('fabRun').onclick = runStep;
   // the pair beside Run step drives the pair under the flow; Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) too
   $('fabUndo2').onclick = () => $('fabUndo').click();
@@ -914,25 +1112,26 @@ export function createFabTab(app) {
     let y0 = 0;
     if (all.length) { const top = Math.min(...all.map((t) => t.top)), H = all[0].h; y0 = Math.max(0, top - Math.max(2, Math.round(0.12 * (H - top)))); }
     const img = (t) => (t ? `<img src="${thumbURL(t, y0, st.compact ? 96 : 240, st.compact ? 24 : 46)}" alt="">` : '');
-    const acts = (i) => i < 0 ? `<span class="facts"><button data-act="ins" title="Insert a step before step 1">＋</button></span>`
-      : `<span class="facts"><button data-act="up" title="Move up">▲</button><button data-act="down" title="Move down">▼</button><button data-act="ins" title="Insert a new step after this one">＋</button><button data-act="del" class="del" title="Delete step">✕</button></span>`;
+    const acts = (i) => i < 0 ? `<span class="facts"><button data-act="view" title="Show the substrate (before step 1)">👁</button><button data-act="ins" title="Insert a step before step 1">＋</button></span>`
+      : `<span class="facts"><button data-act="view" title="Show the sample after this step">👁</button><button data-act="up" title="Move up">▲</button><button data-act="down" title="Move down">▼</button><button data-act="ins" title="Insert a new step after this one">＋</button><button data-act="del" class="del" title="Delete step">✕</button></span>`;
     const card = (i, title, icon, details, thumb, cls = '', extra = '') => `<div class="fstep${cls}" data-i="${i}" title="${esc((title + ': ' + details).replace(/<br>/g, ' · ').replace(/<[^>]+>/g, ''))}">
       <div class="fhead"><span class="fnum">${i + 1}</span><span class="ficon">${icon}</span><b>${esc(title)}</b>${extra}</div>
       <div class="fparams">${details}</div>${img(thumb)}${acts(i)}</div>`;
     const placeholder = (n) => `<div class="fconn"></div><div class="fstep placeholder"><div class="fhead"><span class="fnum">${n}</span><b>New step</b><span class="fbadge">inserting</span></div><div class="fparams">Choose the step on the left, then <b>Insert step</b>.</div></div>`;
-    let html = st.built || st.flow.length ? card(-1, 'Substrate', '▭', substrateText(), st.thumb0) : '';
+    let html = st.built || st.flow.length ? card(-1, 'Substrate', '▭', substrateText(), st.thumb0, st.viewing && st.viewAt === 0 ? ' viewing' : '') : '';
     st.flow.forEach((s, i) => {
       if (st.insertIdx === i) html += placeholder(i + 1);
       const n = st.insertIdx >= 0 && i >= st.insertIdx ? i + 1 : i;
       const editing = i === st.editIdx, bad = s.ok === false;
       html += '<div class="fconn"></div>' + card(n, STEP_LABELS[s.type] || s.type, STEP_ICONS[s.type] || '•', stepDetails(s) + (bad ? `<div class="ferr">⚠ ${esc(s.error || 'could not run')}</div>` : '') + (!bad && s.uncertain ? `<div class="fwarn" title="This development differs from the one the resist&#39;s contrast curve was measured for: the result is less certain.">⚠ ${s.regime === 'extrapolated' ? 'EXTRAPOLATED outside the process window' : 'outside the contrast curve&#39;s calibration'}</div>` : '') + (!bad && !s.uncertain && s.modelled ? `<div class="finfo" title="${esc(s.modelled)}">ℹ curve moved by the resist library — inside the process window</div>` : ''), st.thumbs[i],
-        `${editing ? ' editing' : ''}${bad ? ' bad' : ''}${st.editIdx >= 0 && i > st.editIdx ? ' downstream' : ''}`, editing ? '<span class="fbadge">editing</span>' : '').replace(`data-i="${n}"`, `data-i="${i}"`);
+        `${editing ? ' editing' : ''}${bad ? ' bad' : ''}${st.editIdx >= 0 && i > st.editIdx ? ' downstream' : ''}${st.viewing ? (i + 1 === st.viewAt ? ' viewing' : i + 1 > st.viewAt ? ' later' : '') : ''}`, editing ? '<span class="fbadge">editing</span>' : '').replace(`data-i="${n}"`, `data-i="${i}"`);
     });
     if (st.insertIdx >= st.flow.length) html += placeholder(st.flow.length + 1);
     $('fabFlow').innerHTML = html || '<div class="hint" style="padding:8px;">No steps yet. Build the sample, then add steps.</div>';
     $('fabFlow').classList.toggle('compact', st.compact);
     $('fabFlowExp').classList.toggle('active', !st.compact); $('fabFlowCmp').classList.toggle('active', st.compact);
     $('fabUndo').disabled = $('fabUndo2').disabled = !st.history.length; $('fabRedo').disabled = $('fabRedo2').disabled = !st.future.length;
+    syncPlay();
   }
   const setCompact = (c) => { st.compact = c; try { localStorage.setItem('ebw-fab-flow-compact', c ? '1' : '0'); } catch { /* no storage */ } renderFlow(); };
   $('fabFlowExp').onclick = () => setCompact(false);
@@ -957,6 +1156,7 @@ export function createFabTab(app) {
       renderFlow(); return;
     }
     const act = b.dataset.act;
+    if (act === 'view') { stopPlay(); await showAfter(i + 1); return; }
     if (act === 'ins') { cancelEdit(false); st.insertIdx = i + 1; $('fabRun').textContent = `Insert as step ${i + 2}`; $('fabCancelEdit').style.display = ''; $('fabStatus').innerHTML = `Choose the step to insert after ${i < 0 ? 'the substrate' : 'step ' + (i + 1)}, then <b>Insert</b>.`; renderFlow(); return; }
     if (act === 'del') { cancelEdit(false); snapshotHistory(); const f = st.flow.filter((_, k) => k !== i); await replayAll(f); return; }
     if (act === 'up' || act === 'down') { cancelEdit(false); const j = act === 'up' ? i - 1 : i + 1; if (j < 0 || j >= st.flow.length) return; snapshotHistory(); const f = st.flow.slice(); [f[i], f[j]] = [f[j], f[i]]; await replayAll(f); }
@@ -1292,6 +1492,7 @@ export function createFabTab(app) {
     render();
   }
   function reset() {
+    dropView();
     st.restored = false; st.built = false; st.sample = null; st.flow = []; st.thumbs = []; st.thumb0 = null; st.history = []; st.future = []; st.doseCache.clear(); st.pendingMaps = null;
     st.editIdx = -1; st.insertIdx = -1;
     $('fabStatus').textContent = ''; $('fabBuildInfo').innerHTML = 'Press <b>Build sample</b> to start (this clears the process flow).';
