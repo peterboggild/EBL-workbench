@@ -30,6 +30,10 @@ Get-ChildItem "$src\test" | Where-Object { $_.Name -notin 'out', 'usertest' } | 
 Get-ChildItem "$src\tools" | Where-Object { $_.Name -ne 'pro-package' } | Copy-Item -Destination "$pro\tools\" -Recurse -Force
 Copy-Item "$src\tools\pro-package\*" "$pro\tools\pro-package\" -Force
 Copy-Item "$wb\EBL Workbench.html" "$repo\ebl-workbench\app.html" -Force
+# the example projects the repo carries (projects\), refreshed from EBL Workbench\projects (make-examples writes
+# them there) - only those already in the repo, so a sync never publishes a project of one's own (2026-12-10: the
+# SQUID project in the repo was left behind when its generator changed)
+Get-ChildItem "$repo\projects" -Filter *.ebw.json | ForEach-Object { $s = Join-Path "$wb\projects" $_.Name; if (Test-Path -LiteralPath $s) { Copy-Item -LiteralPath $s -Destination $_.FullName -Force } }
 Push-Location $repo
 git status --short
 Pop-Location
