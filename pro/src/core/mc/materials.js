@@ -38,6 +38,7 @@ export const MATERIALS = {
   // ALD films: densities of as-deposited amorphous layers (crystalline HfO₂ 9.7, anatase TiO₂ 3.9)
   HfO2: { name: 'HfO₂ (ALD)', formula: { Hf: 1, O: 2 }, rho: 9.5 },
   TiO2: { name: 'TiO₂ (ALD)', formula: { Ti: 1, O: 2 }, rho: 3.8 },
+  Al2O3: { name: 'Al₂O₃ (ALD)', formula: { Al: 2, O: 3 }, rho: 3.0 },   // amorphous ALD (sapphire 3.98)
   GaAs: { name: 'GaAs', formula: { Ga: 1, As: 1 }, rho: 5.32, I: 384.9 },
   InP: { name: 'InP', formula: { In: 1, P: 1 }, rho: 4.81 },
   Ge: { name: 'Ge', formula: { Ge: 1 }, rho: 5.32, I: 350.0 },

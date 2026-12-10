@@ -17,13 +17,14 @@ STEP TYPES (thicknesses and depths in nm, times in s, temperatures in °C, doses
 - {"type":"spinresist", "resist": RESIST, "thickness_nm": 100}
 - {"type":"expose", "source":"layout", "scale": 1}      electron-beam exposure with the dose of the user's layout (only when the sample is on the layout); "scale" multiplies the layout dose (omit to use the suggested scale)
 - {"type":"expose", "source":"pattern", "pattern":"grating"|"single"|"iso_trench"|"dots"|"blanket", "dose": 300, "pitch_nm":200, "duty_percent":50, "line_width_nm":100, "dot_pitch_nm":100, "dot_diameter_nm":50}   a built-in test pattern (use it on a free sample)
-- {"type":"uv_expose", ... same fields, dose in mJ/cm²}   for UV resists (S1813, AZ5214E, SU8, MAN2400)
+- {"type":"uv_expose", ... same fields, dose in mJ/cm²}   for UV resists (S1813, AZ5214E, SU8, MAN2400, NLOF2020); from the layout it prints ONE layer as the mask: add "layer": "1/0" (a UV layer)
 - {"type":"develop", "resist": RESIST, "developer": DEVELOPER, "time_s": 60, "temp_c": 21}
 - {"type":"descum", "time_s": 30}                         O₂ plasma: removes resist scum (do it before depositing metal for lift-off) and etches graphene
-- {"type":"deposit", "material": "AU"|"CR"|"AL"|"SIO2"|"POLYSI"|"SI3N4"|"HFO2"|"TIO2", "thickness_nm": 50, "method": "directional"|"conformal"}   evaporation is directional (good for lift-off), sputtering/CVD/ALD conformal; HfO₂ and TiO₂ are ALD high-k dielectrics (always conformal)
+- {"type":"deposit", "material": "AU"|"CR"|"TI"|"AL"|"SIO2"|"POLYSI"|"SI3N4"|"HFO2"|"TIO2"|"AL2O3", "thickness_nm": 50, "method": "directional"|"conformal"|"ald"}   evaporation is directional (good for lift-off), sputtering/CVD conformal, "ald" conformal and sealing every face (use it for ALD films, e.g. Al₂O₃ tunnel barriers); HfO₂ and TiO₂ are ALD high-k dielectrics; Ti is the adhesion layer under Au
+- {"type":"oxidize", "material": "AL"|"TI", "thickness_nm": 2}   the metal's own oxide grows into it from every face open to air: native AlOx after air exposure, or a controlled oxidation (the Al/AlOx/Al junction barrier)
 - {"type":"liftoff"}                                      removes the resist and the film on it
 - {"type":"strip"}                                        removes all resist
-- {"type":"etch_rie", "target": "SIO2"|"SI"|"POLYSI"|"SI3N4"|"HFO2"|"TIO2"|"AU"|"CR"|"AL", "depth_nm": 80, "selectivity": 10}   anisotropic dry etch through the resist mask
+- {"type":"etch_rie", "target": "SIO2"|"SI"|"POLYSI"|"SI3N4"|"HFO2"|"TIO2"|"AL2O3"|"AU"|"CR"|"TI"|"AL", "depth_nm": 80, "selectivity": 10}   anisotropic dry etch through the resist mask
 - {"type":"etch_wet", "target": ..., "depth_nm": 50}      isotropic (e.g. BHF on SiO₂): undercuts the mask by the depth
 - {"type":"etch_koh", "concentration_percent": 30|40|50, "temp_c": 80, "time_s": 60}   anisotropic Si etch (crystal planes); mask with SiO₂ or Si₃N₄
 - {"type":"etch_sf6", "depth_nm": 15}                     etches MoS₂ / hBN 2D layers

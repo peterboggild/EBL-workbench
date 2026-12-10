@@ -8,8 +8,8 @@
 import { $, esc, toast, download, pickFile, openModal, readNum, numField, modalOpen } from '../dom.js';
 import { createFabEngine, autoVoxelNm, MAX_SLICES } from '../../core/fab/engine.js';
 import { sampleFor, sampleForLine, doseMapsFromRaster, BUDGETS } from '../../core/fab/device.js';
-import { M, MAT_NAMES, MAT_COLOR, RESIST_PRESETS, RESIST_LABELS, DEVELOPERS, DEPOSIT_MATERIALS, ETCH_MATERIALS, ETCH_NOTES, TRANSFER_MATERIALS, TRANSFER_FORMS, MAT_MAP, isResist, LIBRARY_PRESETS, LEARNING_RESISTS, STUDIO_DEVELOPERS, FAB_LEVELS, presetOf } from '../../core/fab/materials.js';
-import { deviceAreas, isExposedPurpose } from '../../core/geom/library.js';
+import { M, MAT_NAMES, MAT_COLOR, RESIST_PRESETS, RESIST_LABELS, DEVELOPERS, DEPOSIT_MATERIALS, DEPOSIT_METHODS, OXIDIZE_MATERIALS, ETCH_MATERIALS, ETCH_NOTES, TRANSFER_MATERIALS, TRANSFER_FORMS, MAT_MAP, isResist, LIBRARY_PRESETS, LEARNING_RESISTS, STUDIO_DEVELOPERS, FAB_LEVELS, presetOf } from '../../core/fab/materials.js';
+import { deviceAreas, isExposedPurpose, isLithoPurpose } from '../../core/geom/library.js';
 import { makeResist, remainingFraction } from '../../core/physics/resist.js';
 import { calibrationOf, devDeviation, describeCal } from '../../core/physics/devcal.js';
 import { drawCrossSection, sliceThumbData, thumbURL } from './render2d.js';
@@ -23,8 +23,8 @@ import { nativeCore } from '../native.js';
 import { describeMove, developConditions, trimCalText } from '../../core/resists/move.js';
 import { psfKeV } from '../resists/resiststab.js';
 
-const STEP_LABELS = { deposit: 'Deposit material', transfer_2d: 'Transfer 2D material', spinresist: 'Spin resist', expose: 'Expose (EBL)', uv_expose: 'Expose (UV)', develop: 'Develop', descum: 'O₂ plasma (descum / graphene)', etch_rie: 'Etch — RIE (anisotropic)', etch_sf6: 'Etch — SF6 (MoS₂ / hBN)', etch_wet: 'Etch — wet / isotropic', etch_koh: 'Etch — KOH (anisotropic Si)', liftoff: 'Lift-off / strip resist', strip: 'Strip resist' };
-const STEP_ICONS = { deposit: '⬇', transfer_2d: '◫', spinresist: '◎', expose: '✦', uv_expose: '☀', develop: '⚗', descum: '♨', etch_rie: '⚡', etch_sf6: '⚗', etch_wet: '💧', etch_koh: '◇', liftoff: '⬆', strip: '⬆' };
+const STEP_LABELS = { deposit: 'Deposit material', oxidize: 'Oxidise metal (native / controlled)', transfer_2d: 'Transfer 2D material', spinresist: 'Spin resist', expose: 'Expose (EBL)', uv_expose: 'Expose (UV)', develop: 'Develop', descum: 'O₂ plasma (descum / graphene)', etch_rie: 'Etch — RIE (anisotropic)', etch_sf6: 'Etch — SF6 (MoS₂ / hBN)', etch_wet: 'Etch — wet / isotropic', etch_koh: 'Etch — KOH (anisotropic Si)', liftoff: 'Lift-off / strip resist', strip: 'Strip resist' };
+const STEP_ICONS = { deposit: '⬇', oxidize: '◌', transfer_2d: '◫', spinresist: '◎', expose: '✦', uv_expose: '☀', develop: '⚗', descum: '♨', etch_rie: '⚡', etch_sf6: '⚗', etch_wet: '💧', etch_koh: '◇', liftoff: '⬆', strip: '⬆' };
 const opt = (o, sel) => Object.entries(o).map(([k, v]) => `<option value="${esc(k)}"${k === sel ? ' selected' : ''}>${esc(v)}</option>`).join('');
 const um = (nm, d = 2) => (nm >= 1000 ? `${(nm / 1000).toFixed(d)} µm` : `${Math.round(nm)} nm`);
 
@@ -177,7 +177,7 @@ export function createFabTab(app) {
   function legend() {
     const rs = eng.state.resistStates || [];
     const resists = rs.length ? rs.flatMap((r) => [r.matId, r.matExpId]) : [M.PMMA, M.PMMA_EXP, M.CSAR, M.MEDUSA, M.S1813, M.SU8];
-    const list = [M.AIR, ...new Set(resists), M.GRAPHENE, M.MOS2, M.HBN, M.AU, M.CR, M.AL, M.POLYSI, M.SIO2, M.SI3N4, M.HFO2, M.TIO2, M.SI], key = list.join();
+    const list = [M.AIR, ...new Set(resists), M.GRAPHENE, M.MOS2, M.HBN, M.AU, M.CR, M.TI, M.AL, M.AL2O3, M.POLYSI, M.SIO2, M.SI3N4, M.HFO2, M.TIO2, M.SI], key = list.join();
     if (key === legendKey) return; legendKey = key;
     $('fabLegend').innerHTML = list.map((m) => `<span class="row" style="gap:5px;"><span style="display:inline-block;width:12px;height:12px;border:1px solid #aaa;background:rgb(${MAT_COLOR[m].join(',')})"></span>${esc(MAT_NAMES[m])}</span>`).join('');
   }
@@ -319,31 +319,38 @@ export function createFabTab(app) {
 
   // ---------------------------------------------------------------- dose from the layout
   // layer: one exposure layer of the layout alone (a lithography step per layer), or none for all of them
-  async function fetchDose(smp, layer = null) {
-    const key = `${app.version}|${smp.source}|${smp.areaId || ''}|${smp.mode}|${smp.nmLat}|${smp.W}|${smp.D}|${smp.source === 'line' ? JSON.stringify(smp.cut) : ''}|${layer || ''}`;
+  // field: 'delivered' (electron beam: PSF and written doses) or 'designed' (a UV step: the layer is the
+  // mask — a maskless aligner or a photomask prints the drawn shapes, no electron scattering)
+  async function fetchDose(smp, layer = null, field = 'delivered') {
+    const key = `${app.version}|${smp.source}|${smp.areaId || ''}|${smp.mode}|${smp.nmLat}|${smp.W}|${smp.D}|${smp.source === 'line' ? JSON.stringify(smp.cut) : ''}|${layer || ''}|${field}`;
     if (st.doseCache.has(key)) return st.doseCache.get(key);
     const client = app.exposure;
     client.setProject(app.project, app.version);
     let maps;
     if (smp.source === 'line') {
-      const r = await client.request('points', { points: smp.points, fields: ['delivered'], layer });
-      maps = [Float32Array.from(r.values.delivered)];
+      const r = await client.request('points', { points: smp.points, fields: [field], layer });
+      maps = [Float32Array.from(r.values[field])];
     } else {
-      const r = await client.request('raster', { grid: smp.grid, field: 'delivered', layer });
+      const r = await client.request('raster', { grid: smp.grid, field, layer });
       maps = doseMapsFromRaster(smp, r.data);
     }
     if (st.doseCache.size > 6) st.doseCache.delete(st.doseCache.keys().next().value);
     st.doseCache.set(key, maps);
     return maps;
   }
-  const exposureLayers = () => app.project.library.layers.filter((l) => isExposedPurpose(l.purpose));
+  // the layers an exposure step can write: e-beam layers; a UV step also (first) the UV / MLA layers
+  const exposureLayers = (type = 'expose') => app.project.library.layers.filter((l) => (type === 'uv_expose' ? isLithoPurpose(l.purpose) : isExposedPurpose(l.purpose)))
+    .sort((a, b) => (type === 'uv_expose' ? (b.purpose === 'uv') - (a.purpose === 'uv') : 0));
   const layerName = (key) => { const l = app.project.library.layers.find((o) => o.key === key); return l ? `${l.name} (${key})` : `layer ${key}`; };
   async function ctxFor(step) {
     if ((step.type === 'expose' || step.type === 'uv_expose') && step.params.source === 'layout') {
       if (!st.sample || st.sample.source === 'free') throw new Error('a layout exposure needs a device area or the cut-line as the sample');
       const layer = step.params.layer || null;
-      if (layer && !exposureLayers().some((l) => l.key === layer)) throw new Error(`the layout has no exposure layer ${layer} (this step exposes that layer alone)`);
-      const maps = await fetchDose(st.sample, layer);
+      const uv = step.type === 'uv_expose';
+      if (layer && !exposureLayers(step.type).some((l) => l.key === layer)) throw new Error(`the layout has no ${uv ? '' : 'e-beam '}exposure layer ${layer} (this step exposes that layer alone)${!uv && app.project.library.layers.some((l) => l.key === layer && l.purpose === 'uv') ? ': it is a UV / MLA layer — write it with Expose (UV)' : ''}`);
+      if (uv && !layer) throw new Error('a UV exposure from the layout writes one layer: choose the layer of the mask');
+      let maps = await fetchDose(st.sample, layer, uv ? 'designed' : 'delivered');
+      if (uv && step.params.invert) { const D = layerDose(layer); maps = maps.map((m) => m.map((v) => Math.max(0, D - v))); }
       const k = +step.params.scale || 1;
       return { doseMaps: k === 1 ? maps : maps.map((m) => m.map((v) => v * k)) };
     }
@@ -389,7 +396,8 @@ export function createFabTab(app) {
   }
   function paramsHtml(type, lvl = level()) {
     switch (type) {
-      case 'deposit': return `<div class="three">${sel('fpMat', 'Material', DEPOSIT_MATERIALS)}${numField('fpThick', 'Thickness (nm)', 30, 1)}${sel('fpMethod', 'Method', { directional: 'Directional (evaporation)', conformal: 'Conformal (sputtering / CVD / ALD)' })}</div><div class="hint" id="fpMatNote" style="margin-top:4px;"></div>`;
+      case 'deposit': return `<div class="three">${sel('fpMat', 'Material', DEPOSIT_MATERIALS)}${numField('fpThick', 'Thickness (nm)', 30, 1)}${sel('fpMethod', 'Method', DEPOSIT_METHODS)}</div><div class="hint" id="fpMatNote" style="margin-top:4px;"></div>`;
+      case 'oxidize': return `<div class="two">${sel('fpOxMat', 'Metal', OXIDIZE_MATERIALS)}${numField('fpOxThick', 'Oxide thickness (nm)', 2, 0.5)}</div><div class="hint" style="margin-top:4px;">The metal's own oxide grows into it from every face open to air — none under resist or another film. Al in air: a native AlOx of ≈ 2–4 nm within hours, self-limiting; a controlled O₂ exposure in the evaporator (mbar · s) gives the 1–2 nm tunnel barrier of Al/AlOx/Al junctions. A skin thinner than half a lateral voxel shows on the top faces only (an ALD film, which seals every face, is what wraps the walls). The volume change (Pilling–Bedworth ≈ 1.3 for Al) is not modelled.</div>`;
       case 'transfer_2d': return `<div class="two">${sel('fpTForm', 'Form', TRANSFER_FORMS)}${sel('fpTMat', 'Material', TRANSFER_MATERIALS)}</div><div class="two" style="margin-top:4px;">${numField('fpTThick', 'Layer (nm)', 1, 1)}<div id="fpTSizeBox">${numField('fpTSize', 'Flake size (nm)', 140, 10)}</div></div><div class="hint" id="fpTNote" style="margin-top:4px;"></div>`;
       case 'spinresist': if (lvl === 'advanced') return `<div class="two"><div><div class="label">Resist (library)</div><select class="field" id="fpPreset">${libraryOptions()}</select></div><div><div class="label">Contrast curve <span class="q" data-tip="The curves the resist library holds for this resist — measured at DTU, datasheets, literature, best guesses, and your own — each for its own conditions. The film thickness, the development and the voltage it was measured at are filled in below.">?</span></div><select class="field" id="fpCurveSel"></select></div>${numField('fpRThick', 'Thickness (nm)', 100, 5)}
         <div><div class="label">Tone</div><select class="field" id="fpType" disabled><option value="positive">positive</option><option value="negative">negative</option></select></div>
@@ -405,10 +413,10 @@ export function createFabTab(app) {
         <div class="label" style="margin-top:6px;">Curve measured with <span class="q" data-tip="A contrast curve (D₀, D₁₀₀, γ) holds only for the development it was measured with: this developer, this time, this temperature (and this thickness). The develop step compares its own conditions with these and warns when they differ — the model does not know how the curve would change.<br><br>The presets' values are illustrative teaching values: put in the conditions of the curve you actually measured.">?</span></div>
         <div class="three">${sel('fpCalDev', 'Developer', STUDIO_DEVELOPERS)}${numField('fpDevT', 'Time (s)', 60, 5)}${numField('fpCalT', 'Temperature (°C)', 21, 0.5)}</div>
         <canvas id="fpCurve" style="width:100%;height:120px;display:block;margin-top:6px;"></canvas><div class="hint">Contrast curve of this resist (remaining thickness vs dose, log axis). Changing the preset fills the parameters from the studio's table — illustrative teaching values (Learning). Real resists and measured curves: <b>Advanced</b>.</div>`;
-      case 'expose': case 'uv_expose': return `<div class="label">Dose from</div><select class="field" id="fpSource"><option value="layout">the layout — delivered dose of the Exposure tab (PSF, written doses)</option><option value="pattern">a built-in pattern (studio patterns)</option><option value="custom">shapes drawn here (mask editor)</option></select>
-        <div id="fpLayoutRow" style="margin-top:6px;"><div class="label">Layer of the layout <span class="q" data-tip="A process with several lithography steps writes one layer of the layout in each: for instance the etch mask from one layer, the contacts from another. <b>All exposure layers</b> writes everything in this one step.<br><br>Within what a step writes, overlapping shapes are exposed once: where they overlap, the largest dose wins.">?</span></div><select class="field" id="fpLayer"><option value="">all exposure layers</option>${exposureLayers().map((l) => `<option value="${esc(l.key)}">${esc(l.name)} (${esc(l.key)})</option>`).join('')}</select>
-          <div class="two" style="margin-top:6px;">${numField('fpScale', 'Dose scale ×', 1, 0.05)}<div class="hint" style="align-self:end;">Multiplies the layout dose: try over- and under-exposure without touching the layout.</div></div>
-          <div class="hint" id="fpScaleHint" style="margin-top:4px;"></div></div>
+      case 'expose': case 'uv_expose': return `<div class="label">Dose from</div><select class="field" id="fpSource"><option value="layout">${type === 'uv_expose' ? 'the layout — one layer as the mask (maskless aligner / photomask)' : 'the layout — delivered dose of the Exposure tab (PSF, written doses)'}</option><option value="pattern">a built-in pattern (studio patterns)</option><option value="custom">shapes drawn here (mask editor)</option></select>
+        <div id="fpLayoutRow" style="margin-top:6px;"><div class="label">Layer of the layout <span class="q" data-tip="A process with several lithography steps writes one layer of the layout in each: for instance the etch mask from one layer, the contacts from another. <b>All exposure layers</b> writes everything in this one step.<br><br>Within what a step writes, overlapping shapes are exposed once: where they overlap, the largest dose wins.">?</span></div><select class="field" id="fpLayer">${type === 'uv_expose' ? '' : '<option value="">all exposure layers</option>'}${exposureLayers(type).map((l) => `<option value="${esc(l.key)}">${esc(l.name)} (${esc(l.key)})${l.purpose === 'uv' ? ' · UV' : ''}</option>`).join('')}</select>
+          <div class="two" style="margin-top:6px;">${numField('fpScale', 'Dose scale ×', 1, 0.05)}<div class="hint" style="align-self:end;">Multiplies the layout dose: try over- and under-exposure without touching the layout.${type === 'uv_expose' ? ' A UV step takes the dose of the layer\'s shapes as mJ/cm², sharp-edged: no electron scattering, and no optical blur either.' : ''}</div></div>
+          ${type === 'uv_expose' ? '<label class="row" style="gap:6px;margin-top:6px;font-size:12px;" title="Dark field: the mask is clear everywhere except the shapes. A negative resist (e.g. AZ nLOF 2020) used for lift-off needs it: the pads must stay UNexposed so the developer opens them and the metal lands there."><input type="checkbox" id="fpInvert">Invert the mask (dark field): expose everything except the shapes</label>' : ''}<div class="hint" id="fpScaleHint" style="margin-top:4px;"></div></div>
         <div id="fpPatternRow" style="display:none;margin-top:6px;"><div class="three">${sel('fpPattern', 'Pattern', { grating: 'Grating', single: 'Single line', iso_trench: 'Isolated trench', dots: 'Dot array', blanket: 'Blanket' })}${numField('fpDose', type === 'uv_expose' ? 'Dose (mJ/cm²)' : 'Dose (µC/cm²)', type === 'uv_expose' ? 90 : 150, 10)}${numField('fpPitch', 'Pitch (nm)', 200, 10)}${numField('fpDuty', 'Duty (%)', 50, 5)}${numField('fpLineW', 'Line width (nm)', 100, 5)}${numField('fpDotPitch', 'Dot pitch (nm)', 100, 10)}${numField('fpDotDiam', 'Dot Ø (nm)', 50, 5)}${numField('fpDotSlice', 'Dot slice (%)', 0, 5)}</div></div>
         <div id="fpMaskRow" style="display:none;margin-top:6px;"><div id="fpMaskHost"></div><div class="hint">The field is the write field; only the part inside the dashed sample reaches the wafer. Each shape keeps its own dose. Right-click a shape to delete it.</div></div>
         <canvas id="fpCurve" style="width:100%;height:110px;display:block;margin-top:6px;"></canvas><div class="hint" id="fpCurveHint"></div>`;
@@ -433,12 +441,13 @@ export function createFabTab(app) {
   function readParams(type) {
     switch (type) {
       case 'deposit': return { material: val('fpMat'), thickness: num('fpThick', 30), method: val('fpMethod') };
+      case 'oxidize': return { material: val('fpOxMat'), thickness: num('fpOxThick', 2) };
       case 'transfer_2d': return { material: val('fpTMat'), flakeSize: num('fpTSize', 140), layerThick: num('fpTThick', 1), ...(val('fpTForm') === 'film' ? { form: 'film' } : {}) };
       case 'spinresist': return { thickness: num('fpRThick', 80), type: val('fpType'), resist: val('fpPreset'), dose: RESIST_PRESETS[val('fpPreset')]?.dose || 150, contrast: num('fpGamma', 3), soft: num('fpSoft', 0) / 100, D100: num('fpD100', 120), darkErosion: num('fpDark', 2), sidewall: num('fpSide', 90), scum: num('fpScum', 0), clearFrac: num('fpClear', 0.5), devTime: num('fpDevT', 60), calDeveloper: val('fpCalDev'), calTimeS: num('fpDevT', 60), calTempC: num('fpCalT', 21),
         ...($('fpCurveSel') ? { lib: val('fpPreset'), curveId: val('fpCurveSel'), calThicknessNm: num('fpCalTh', null), calKV: num('fpCalKV', null), type: LIBRARY_PRESETS[val('fpPreset')]?.type || val('fpType'),
           extras: extrasOf(val('fpPreset'), 'fpX_'), calExtras: extrasOf(val('fpPreset'), 'fpXc_') } : {}) };
       case 'expose': case 'uv_expose': {
-        if (val('fpSource') === 'layout') return { source: 'layout', scale: num('fpScale', 1), pattern: 'layout', ...(val('fpLayer') ? { layer: val('fpLayer') } : {}) };
+        if (val('fpSource') === 'layout') return { source: 'layout', scale: num('fpScale', 1), pattern: 'layout', ...(val('fpLayer') ? { layer: val('fpLayer') } : {}), ...(type === 'uv_expose' && $('fpInvert')?.checked ? { invert: true } : {}) };
         if (val('fpSource') === 'custom') { const sh = maskEd().getShapes(); return { source: 'custom', pattern: 'custom', dose: sh.length ? Math.max(...sh.map((x) => x.dose)) : 0, maskShapes: sh, ...(type === 'uv_expose' ? { doseUnit: 'mJ/cm²' } : {}) }; }
         return { source: 'pattern', pattern: val('fpPattern'), dose: num('fpDose', 150), pitch: num('fpPitch', 200), duty: num('fpDuty', 50), lineW: num('fpLineW', 100), dotPitch: num('fpDotPitch', 100), dotDiam: num('fpDotDiam', 50), dotSlice: num('fpDotSlice', 0), ...(type === 'uv_expose' ? { doseUnit: 'mJ/cm²' } : {}) };
       }
@@ -455,9 +464,10 @@ export function createFabTab(app) {
     const set = (id, v) => { const e = $(id); if (e && v != null) e.value = v; };
     switch (type) {
       case 'deposit': set('fpMat', p.material); set('fpThick', p.thickness); set('fpMethod', p.method); matNote(); break;
+      case 'oxidize': set('fpOxMat', p.material); set('fpOxThick', p.thickness); break;
       case 'transfer_2d': set('fpTForm', p.form === 'film' ? 'film' : 'flake'); set('fpTMat', p.material); set('fpTSize', p.flakeSize); set('fpTThick', p.layerThick); transferNote(); break;
       case 'spinresist': set('fpPreset', p.lib || p.resist); if (p.lib && $('fpCurveSel')) { $('fpCurveSel').innerHTML = curveOptions(p.lib); set('fpCurveSel', p.curveId || 'model'); set('fpCalTh', p.calThicknessNm); set('fpCalKV', p.calKV); extrasForm(p.lib, p.extras || {}, p.calExtras || {}); } set('fpRThick', p.thickness); set('fpType', p.type); set('fpGamma', p.contrast); set('fpSoft', Math.round(100 * (p.soft || 0))); set('fpD100', p.D100); set('fpDark', p.darkErosion); set('fpSide', p.sidewall); set('fpScum', p.scum); { const c = calibrationOf(p, RESIST_PRESETS[p.resist]); set('fpDevT', c.timeS); set('fpCalDev', c.developer); set('fpCalT', c.tempC); } set('fpClear', p.clearFrac ?? 0.5); curveNote(); drawCurve(); break;
-      case 'expose': case 'uv_expose': set('fpSource', p.source === 'layout' ? 'layout' : p.source === 'custom' || p.pattern === 'custom' ? 'custom' : 'pattern'); set('fpLayer', p.layer || ''); if (p.source === 'custom' || p.pattern === 'custom') maskEd().setShapes(p.maskShapes); set('fpScale', p.scale ?? 1); set('fpPattern', p.pattern === 'custom' || p.pattern === 'layout' ? 'grating' : p.pattern); set('fpDose', p.dose); set('fpPitch', p.pitch); set('fpDuty', p.duty); set('fpLineW', p.lineW); set('fpDotPitch', p.dotPitch); set('fpDotDiam', p.dotDiam); set('fpDotSlice', p.dotSlice); syncExposeRows(); break;
+      case 'expose': case 'uv_expose': set('fpSource', p.source === 'layout' ? 'layout' : p.source === 'custom' || p.pattern === 'custom' ? 'custom' : 'pattern'); set('fpLayer', p.layer || ''); if ($('fpInvert')) $('fpInvert').checked = !!p.invert; if (p.source === 'custom' || p.pattern === 'custom') maskEd().setShapes(p.maskShapes); set('fpScale', p.scale ?? 1); set('fpPattern', p.pattern === 'custom' || p.pattern === 'layout' ? 'grating' : p.pattern); set('fpDose', p.dose); set('fpPitch', p.pitch); set('fpDuty', p.duty); set('fpLineW', p.lineW); set('fpDotPitch', p.dotPitch); set('fpDotDiam', p.dotDiam); set('fpDotSlice', p.dotSlice); syncExposeRows(); break;
       case 'develop': set('fpTarget', p.targetResist); $('fpChem').innerHTML = developerOptionsFor(p.targetResist); set('fpChem', p.developer); set('fpTime', p.devTime); set('fpTemp', p.tempC ?? calOfTarget(p.targetResist).tempC); devHint(); drawCurve(); break;
       case 'descum': set('fpDTime', p.time); set('fpDRate', p.rate); set('fpDGr', p.grSecPerML); descumSummary(); break;
       case 'etch_rie': set('fpETarget', p.target); set('fpEDepth', p.depth); set('fpESel', p.selectivity); etchNote(); break;
@@ -571,6 +581,13 @@ export function createFabTab(app) {
   // The dose the layout's shapes actually carry: the most common one on exposed layers. It is not
   // Pattern Studio's nominal (the dose NEW shapes get): an imported GDS can carry every shape at 600
   // while the nominal is still 100, and a suggestion from the nominal then over-exposes six times.
+  function layerDose(key) {
+    const count = new Map();
+    for (const c of Object.values(app.project.library.cells)) for (const s of c.shapes) if (s.layer === key && s.dose > 0) count.set(s.dose, (count.get(s.dose) || 0) + 1);
+    let best = 0, n = 0;
+    for (const [d, k] of count) if (k > n) { best = d; n = k; }
+    return best;
+  }
   function layoutDose() {
     const lib = app.project.library, exposed = new Set(lib.layers.filter((l) => isExposedPurpose(l.purpose)).map((l) => l.key));
     const count = new Map();
@@ -592,6 +609,11 @@ export function createFabTab(app) {
     const s = suggestedScale();
     if (!s) { e.innerHTML = '<span style="color:#b45309">No resist on the sample yet: spin one first.</span>'; return; }
     const k = num('fpScale', 1), mx = maxDoseOf(st.pendingMaps), r = resistModel(sampleResist());
+    if ($('fabStep').value === 'uv_expose') {
+      // a mask prints the layer's own dose: no correction, no suggested scale
+      e.innerHTML = st.pendingMaps ? `The mask prints <b>${+mx.toFixed(0)} mJ/cm²</b> ${$('fpInvert')?.checked ? 'everywhere except the shapes (inverted)' : 'where the layer has shapes, nothing elsewhere'};${sampleResist()?.type === 'negative' && !$('fpInvert')?.checked ? ' <span style="color:#b45309">A negative resist keeps what is exposed: for lift-off of these shapes, invert the mask.</span>' : ''} ${esc(s.name)}: D₁₀₀ = ${s.D100}${mx > 0 && mx < r.D0 ? ` — <span style="color:#b45309"><b>below D₀ ≈ ${r.D0.toFixed(0)}: nothing will be written</b></span>` : ''}.` : '';
+      return;
+    }
     let warn = '';
     if (st.pendingMaps && mx > 0 && mx < r.D0) warn = `<br><span style="color:#b45309"><b>Nothing will clear:</b> the highest dose is ${mx.toFixed(0)} µC/cm², below where ${esc(s.name)} starts to respond (D₀ ≈ ${r.D0.toFixed(0)}).</span>`;
     e.innerHTML = `Suggested <b>× ${s.k}</b>: the layout's dose ${s.nom} → ${+(s.nom * s.k).toFixed(0)} µC/cm², so pattern edges (½ of it after correction) get ${esc(s.name)}'s D₁₀₀ = ${s.D100}.${Math.abs(k - s.k) > 1e-9 ? ' <a href="#" id="fpUseSug">use it</a>' : ''}${warn}`;
@@ -640,7 +662,7 @@ export function createFabTab(app) {
     }
     if (type === 'expose' || type === 'uv_expose') {
       $('fpSource').onchange = syncExposeRows;
-      $('fpLayer').onchange = updatePendingDose;
+      $('fpLayer').onchange = updatePendingDose; if ($('fpInvert')) $('fpInvert').onchange = updatePendingDose;
       for (const id of ['fpScale', 'fpPattern', 'fpDose', 'fpPitch', 'fpDuty', 'fpLineW', 'fpDotPitch', 'fpDotDiam', 'fpDotSlice']) $(id).oninput = updatePendingDose;
       if (st.sample?.source === 'free') $('fpSource').value = 'pattern';
       const sug = suggestedScale();                     // a new exposure starts at the suggested scale
@@ -660,8 +682,9 @@ export function createFabTab(app) {
     if (type === 'etch_rie' || type === 'etch_wet') { const t = type === 'etch_rie' ? 'fpETarget' : 'fpWTarget'; $(t).onchange = etchNote; etchNote(); }
     if (type === 'transfer_2d') { $('fpTForm').onchange = transferNote; $('fpTMat').onchange = transferNote; transferNote(); }
     if (type === 'deposit') {
-      // ALD dielectrics grow conformally: picking one sets the method (it can still be changed)
-      $('fpMat').onchange = () => { if (/^(HFO2|TIO2)$/.test(val('fpMat'))) $('fpMethod').value = 'conformal'; matNote(); };
+      // ALD dielectrics grow conformally: picking one sets the method (it can still be changed); Al₂O₃ takes
+      // the sealing ALD method — a barrier of a few nm that must also cover the walls
+      $('fpMat').onchange = () => { if (/^(HFO2|TIO2)$/.test(val('fpMat'))) $('fpMethod').value = 'conformal'; if (val('fpMat') === 'AL2O3') $('fpMethod').value = 'ald'; matNote(); };
       matNote();
     }
   }
@@ -686,6 +709,8 @@ export function createFabTab(app) {
     const m = val('fpMat');
     e.innerHTML = m === 'HFO2' ? 'Atomic layer deposition (TEMAHf or HfCl₄ + H₂O, 150–300 °C, ≈ 0.1 nm per cycle): conformal and pinhole-free. Amorphous as deposited, κ ≈ 16–20 (≈ 25 once crystallised); breakdown ≈ 4–6 MV/cm.'
       : m === 'TIO2' ? 'Atomic layer deposition (TiCl₄ or TDMAT + H₂O, 100–250 °C, ≈ 0.04–0.06 nm per cycle): conformal. κ ≈ 30–60 amorphous / anatase (≈ 80+ rutile), but a small band gap (≈ 3.2 eV): leaky, breakdown only ≈ 1–2 MV/cm.'
+      : m === 'AL2O3' ? 'Atomic layer deposition (TMA + H₂O, 100–300 °C, ≈ 0.1 nm per cycle): conformal and pinhole-free, κ ≈ 8–9, breakdown ≈ 5–10 MV/cm. <b>ALD (seals every face)</b> keeps a film thinner than a voxel one voxel thick on the walls. Heating Al films to ≈ 200 °C for ALD can raise hillocks (compressive stress) that a thin film cannot cover — not modelled; ALD at ≈ 100 °C avoids most of them.'
+      : m === 'TI' ? 'Electron-beam evaporation (directional), usually 2–10 nm as the adhesion layer under Au on SiO₂ — Au alone peels off.'
       : '';
   }
   // the rates this KOH step will use, the depth it reaches, and what the walls will be on this sample
@@ -730,10 +755,11 @@ export function createFabTab(app) {
   function headline(step) {
     const p = step.params || {};
     switch (step.type) {
-      case 'deposit': return `Deposit ${p.thickness} nm ${MAT_NAMES[MAT_MAP[p.material]] || p.material}, ${p.method}`;
+      case 'deposit': return `Deposit ${p.thickness} nm ${MAT_NAMES[MAT_MAP[p.material]] || p.material}, ${p.method === 'ald' ? 'ALD' : p.method}`;
+      case 'oxidize': return `Oxidise ${p.thickness} nm of ${p.material === 'TI' ? 'Ti' : 'Al'}`;
       case 'transfer_2d': return p.form === 'film' ? `Transfer ${TRANSFER_MATERIALS[p.material] || p.material}, continuous film` : `Transfer ${TRANSFER_MATERIALS[p.material] || p.material}, ${p.flakeSize} nm`;
       case 'spinresist': return `Spin ${p.thickness} nm ${p.resist} (${p.type}), γ ${p.contrast}${p.soft ? ' (rounding ' + Math.round(100 * p.soft) + ' %)' : ''}, D₁₀₀ ${p.D100}`;
-      case 'expose': case 'uv_expose': return p.source === 'layout' ? `Expose ${p.layer ? layerName(p.layer) + ' of the layout' : 'with the layout dose'}${+p.scale !== 1 ? ` × ${p.scale}` : ''}` : p.pattern === 'custom' ? `Expose ${(p.maskShapes || []).length} drawn shape${(p.maskShapes || []).length === 1 ? '' : 's'}` : `Expose ${p.pattern} at ${p.dose} ${p.doseUnit || 'µC/cm²'}`;
+      case 'expose': case 'uv_expose': return p.source === 'layout' && step.type === 'uv_expose' ? `UV expose with ${layerName(p.layer || '?')} as the ${p.invert ? 'inverted ' : ''}mask${+p.scale !== 1 ? ` × ${p.scale}` : ''}` : p.source === 'layout' ? `Expose ${p.layer ? layerName(p.layer) + ' of the layout' : 'with the layout dose'}${+p.scale !== 1 ? ` × ${p.scale}` : ''}` : p.pattern === 'custom' ? `Expose ${(p.maskShapes || []).length} drawn shape${(p.maskShapes || []).length === 1 ? '' : 's'}` : `Expose ${p.pattern} at ${p.dose} ${p.doseUnit || 'µC/cm²'}`;
       case 'develop': return `Develop ${p.targetResist} in ${DEVELOPERS[p.developer] || p.developer || '?'}, ${p.devTime} s${p.tempC != null ? `, ${p.tempC} °C` : ''}`;
       case 'descum': return `O₂ plasma ${p.time} s`;
       case 'etch_rie': return `RIE ${p.depth} nm ${ETCH_MATERIALS[p.target] || p.target}, selectivity ${p.selectivity}`;
@@ -853,10 +879,12 @@ export function createFabTab(app) {
   function stepDetails(s) {
     const p = s.params || {}, nm = (v) => `${v} nm`;
     switch (s.type) {
-      case 'deposit': return `${MAT_NAMES[MAT_MAP[p.material]] || p.material}, ${nm(p.thickness)}, ${p.method === 'conformal' ? 'conformal' : 'directional'}`;
+      case 'deposit': return `${MAT_NAMES[MAT_MAP[p.material]] || p.material}, ${nm(p.thickness)}, ${p.method === 'ald' ? 'ALD, seals every face' : p.method === 'conformal' ? 'conformal' : 'directional'}`;
+      case 'oxidize': return `${OXIDIZE_MATERIALS[p.material] || p.material}, ${nm(p.thickness)} into the metal, every face open to air`;
       case 'transfer_2d': return `${TRANSFER_MATERIALS[p.material] || p.material}, ${p.form === 'film' ? 'continuous film, edge to edge' : 'flake ' + nm(p.flakeSize)}, layer ${nm(p.layerThick)}`;
       case 'spinresist': return `${p.lib ? `${esc(app.resists?.entryOf(p.lib)?.name || p.lib)} <span class="fab-adv">library</span>` : RESIST_LABELS[p.resist] || p.resist}, ${nm(p.thickness)}${p.lib && p.curveId ? `<br>curve: ${esc(p.curveId === 'model' ? 'library reference' : p.curveId)}${p.calThicknessNm ? ` (${p.calThicknessNm} nm, ${p.calKV} kV)` : ''}` : ''}<br>γ ${p.contrast}${p.soft ? ', rounding ' + Math.round(100 * p.soft) + ' %' : ''}, D₁₀₀ ${p.D100} µC/cm²<br>dark ${p.darkErosion} nm/min, ${p.sidewall}°, scum ${nm(p.scum)}<br>curve for ${describeCal(calibrationOf(p, RESIST_PRESETS[p.resist]))}`;
       case 'expose': case 'uv_expose': {
+        if (p.source === 'layout' && s.type === 'uv_expose') return `<b>${esc(layerName(p.layer || '?'))}</b> as the mask${p.invert ? ', <b>inverted</b> (dark field)' : ''}<br>its doses × ${p.scale} (mJ/cm²), sharp-edged`;
         if (p.source === 'layout') { const nom = layoutDose(); return `${p.layer ? `<b>${esc(layerName(p.layer))}</b> of the layout<br>` : ''}layout dose × ${p.scale}<br>${nom} → ${+(nom * p.scale).toFixed(0)} µC/cm²`; }
         const unit = p.doseUnit || 'µC/cm²';
         if (p.pattern === 'custom') { const ms = p.maskShapes || [], ds = ms.map((x) => x.dose); return `${ms.length} drawn shape${ms.length === 1 ? '' : 's'}${ds.length ? `<br>${Math.min(...ds)}${Math.max(...ds) !== Math.min(...ds) ? '–' + Math.max(...ds) : ''} ${unit}` : ''}`; }
@@ -1058,8 +1086,8 @@ export function createFabTab(app) {
   // would get (the resist's preset or library curve, the develop conditions, KOH defaults). Names
   // (materials, resists, developers) are matched loosely; an unknown one is an error listing what exists.
   const norm = (v) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const ALIAS = { gold: 'AU', chromium: 'CR', chrome: 'CR', aluminium: 'AL', aluminum: 'AL', oxide: 'SIO2', silicondioxide: 'SIO2', thermaloxide: 'SIO2', siliconoxide: 'SIO2', nitride: 'SI3N4', siliconnitride: 'SI3N4', sin: 'SI3N4', hafnia: 'HFO2', hafniumoxide: 'HFO2', hafniumdioxide: 'HFO2', hfo2: 'HFO2', titania: 'TIO2', titaniumoxide: 'TIO2', titaniumdioxide: 'TIO2', tio2: 'TIO2', polysilicon: 'POLYSI', poly: 'POLYSI', silicon: 'SI',
-    pmma950k: 'PMMA', pmmaa4: 'PMMA', pmmaa2: 'PMMA', pmmaa6: 'PMMA', pmma50k: 'PMMA50K', csar62: 'CSAR', arp6200: 'CSAR', csar: 'CSAR', zep520a: 'ZEP', zep520: 'ZEP', mrebl: 'MREBL', mrebl6000: 'MREBL', arn7520: 'ARN7520', arn7520new: 'ARN7520', medusa82: 'MEDUSA', arp617: 'ARP617', su8: 'SU8', man2400: 'MAN2400', az5214: 'AZ5214E',
+  const ALIAS = { gold: 'AU', chromium: 'CR', chrome: 'CR', aluminium: 'AL', aluminum: 'AL', oxide: 'SIO2', silicondioxide: 'SIO2', thermaloxide: 'SIO2', siliconoxide: 'SIO2', nitride: 'SI3N4', siliconnitride: 'SI3N4', sin: 'SI3N4', hafnia: 'HFO2', hafniumoxide: 'HFO2', hafniumdioxide: 'HFO2', hfo2: 'HFO2', titania: 'TIO2', titaniumoxide: 'TIO2', titaniumdioxide: 'TIO2', tio2: 'TIO2', titanium: 'TI', alumina: 'AL2O3', aluminiumoxide: 'AL2O3', aluminumoxide: 'AL2O3', al2o3: 'AL2O3', alox: 'AL2O3', polysilicon: 'POLYSI', poly: 'POLYSI', silicon: 'SI',
+    pmma950k: 'PMMA', pmmaa4: 'PMMA', pmmaa2: 'PMMA', pmmaa6: 'PMMA', pmma50k: 'PMMA50K', csar62: 'CSAR', arp6200: 'CSAR', csar: 'CSAR', zep520a: 'ZEP', zep520: 'ZEP', mrebl: 'MREBL', mrebl6000: 'MREBL', arn7520: 'ARN7520', arn7520new: 'ARN7520', medusa82: 'MEDUSA', arp617: 'ARP617', su8: 'SU8', man2400: 'MAN2400', az5214: 'AZ5214E', nlof: 'NLOF2020', nlof2020: 'NLOF2020', aznlof2020: 'NLOF2020',
     hbngraphenehbn: 'HBN_GRAPHENE_HBN', encapsulatedgraphene: 'HBN_GRAPHENE_HBN', mos2: 'MOS2', molybdenumdisulfide: 'MOS2',
     mibkipa: 'MIBK_IPA', mibkipa13: 'MIBK_IPA', mibkipa11: 'MIBK_IPA_11', mf319: 'MF319', azmif: 'MF319', ipa: 'IPA', ipawater: 'IPA_H2O', ipah2o: 'IPA_H2O', ipah2o73: 'IPA_H2O', amylacetate: 'AR600_546', ar600546: 'AR600_546', zedn50: 'ZEDN50', oxylene: 'OXYLENE', xylene: 'XYLENE', tmah: 'TMAH238', tmah238: 'TMAH238', az726mif: 'TMAH238', pgmea: 'SU8_DEV', mad525: 'MAD525' };
   function pick(dict, v, what) {
@@ -1073,7 +1101,7 @@ export function createFabTab(app) {
   const setV = (id, v) => { if (v != null && $(id)) $(id).value = v; };
   const n0 = (v) => (v == null || v === '' ? null : +v);
   function stepFromWords(w, i) {
-    const type = { spin: 'spinresist', spin_resist: 'spinresist', resist: 'spinresist', ebl: 'expose', expose_ebl: 'expose', uv: 'uv_expose', rie: 'etch_rie', dry_etch: 'etch_rie', wet_etch: 'etch_wet', koh: 'etch_koh', sf6: 'etch_sf6', lift_off: 'liftoff', o2_plasma: 'descum', plasma: 'descum', evaporate: 'deposit', sputter: 'deposit', transfer: 'transfer_2d' }[String(w.type || '').toLowerCase()] || String(w.type || '').toLowerCase();
+    const type = { oxidise: 'oxidize', oxidation: 'oxidize', native_oxide: 'oxidize', spin: 'spinresist', spin_resist: 'spinresist', resist: 'spinresist', ebl: 'expose', expose_ebl: 'expose', uv: 'uv_expose', rie: 'etch_rie', dry_etch: 'etch_rie', wet_etch: 'etch_wet', koh: 'etch_koh', sf6: 'etch_sf6', lift_off: 'liftoff', o2_plasma: 'descum', plasma: 'descum', evaporate: 'deposit', sputter: 'deposit', transfer: 'transfer_2d' }[String(w.type || '').toLowerCase()] || String(w.type || '').toLowerCase();
     if (!STEP_LABELS[type]) throw new Error(`step ${i + 1}: type "${w.type}" is not known; use one of ${Object.keys(STEP_LABELS).join(', ')}`);
     const notes = [];
     let lvl = level();
@@ -1087,13 +1115,14 @@ export function createFabTab(app) {
     } else {
       showParams(type, lvl);
       switch (type) {
-        case 'deposit': setV('fpMat', pick(DEPOSIT_MATERIALS, w.material || 'AU', `step ${i + 1}: material`)); setV('fpThick', n0(w.thickness_nm)); setV('fpMethod', w.method ? (/conf|sput|cvd|ald/i.test(w.method) ? 'conformal' : 'directional') : null); break;
+        case 'deposit': setV('fpMat', pick(DEPOSIT_MATERIALS, w.material || 'AU', `step ${i + 1}: material`)); setV('fpThick', n0(w.thickness_nm)); setV('fpMethod', w.method ? (/ald|atomic/i.test(w.method) ? 'ald' : /conf|sput|cvd/i.test(w.method) ? 'conformal' : 'directional') : val('fpMat') === 'AL2O3' ? 'ald' : null); break;
+        case 'oxidize': setV('fpOxMat', pick(OXIDIZE_MATERIALS, w.material || 'AL', `step ${i + 1}: metal`)); setV('fpOxThick', n0(w.thickness_nm)); break;
         case 'transfer_2d': setV('fpTForm', /film|cont|sheet|cvd|wafer/i.test(String(w.form || '')) ? 'film' : 'flake'); setV('fpTMat', pick(TRANSFER_MATERIALS, w.material || 'GRAPHENE', `step ${i + 1}: material`)); setV('fpTSize', n0(w.flake_size_nm)); setV('fpTThick', n0(w.layer_nm)); transferNote(); break;
         case 'expose': case 'uv_expose': {
           let src = String(w.source || (w.pattern ? 'pattern' : 'layout')).toLowerCase();
           if (src === 'layout' && (!st.sample || st.sample.source === 'free')) { src = 'pattern'; notes.push(`step ${i + 1}: the sample is free-standing (no layout under it), so a built-in pattern is exposed instead of the layout`); }
           setV('fpSource', src === 'layout' ? 'layout' : 'pattern'); syncExposeRows();
-          if (src === 'layout') setV('fpScale', n0(w.scale));
+          if (src === 'layout') { setV('fpScale', n0(w.scale)); if (w.layer != null) { const opts = Object.fromEntries([...$('fpLayer').options].map((o) => [o.value, o.textContent])); setV('fpLayer', pick(opts, w.layer, `step ${i + 1}: layer`)); } }
           else {
             const P = { grating: 'grating', lines: 'grating', line: 'single', single_line: 'single', trench: 'iso_trench', isolated_trench: 'iso_trench', dots: 'dots', holes: 'dots', blanket: 'blanket', flood: 'blanket' };
             setV('fpPattern', P[String(w.pattern || 'grating').toLowerCase()] || 'grating');
@@ -1244,7 +1273,7 @@ export function createFabTab(app) {
   // ---------------------------------------------------------------- lifecycle
   let seenVersion = -1;
   async function show() {
-    sourceOptions(); budgetOptions(); renderWafer(); updateSampleInfo(); renderFlowList();
+    sourceOptions(); budgetOptions(); renderWafer(); updateSampleInfo(); renderFlowList(); syncLevel();   // a project opened after start-up brings its own level
     if (!st.restored) {
       st.restored = true;
       showParams($('fabStep').value);

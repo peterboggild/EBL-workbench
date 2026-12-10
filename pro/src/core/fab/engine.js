@@ -14,12 +14,12 @@
 //              i.e. the Workbench exposure engine evaluated on a device area
 
 import {
-  M, MAT_MAP, RESIST_MAT_MAP, RESIST_PRESETS, GRAPHENE_ML_NM, presetOf,
+  M, MAT_MAP, RESIST_MAT_MAP, RESIST_PRESETS, GRAPHENE_ML_NM, presetOf, OXIDE_OF,
   isResist, isResistUnexp, toExposed, isSF6Etchable,
 } from './materials.js';
 import { roundedRamp } from '../physics/resist.js';
 import { calibrationOf, devDeviation } from '../physics/devcal.js';
-import { isotropicEtch } from './fmm.js';
+import { isotropicEtch, ambientAir } from './fmm.js';
 import { kohSetup, kohApply } from './koh.js';
 import { kohResult, kohPrepareResult } from './kohrun.js';
 import { normalizeWafer } from './crystal.js';
@@ -92,10 +92,17 @@ export function createFabEngine() {
   // city-block metric: a pinhole gave an octahedron, 30 % short along the diagonals.)
   const isotropic = (matchFn, depthNm) => isotropicEtch(s, matchFn, depthNm, M.AIR);
 
-  function conformalGrow(matId, thickNm) {
+  // seal (ALD): a film thinner than a voxel is still one voxel thick on every face, sidewalls included.
+  // Without it a 2 nm film on 10 nm lateral voxels covers tops only, and a wire laid over a step
+  // touches the metal under the film on the step's wall — a short a real ALD film does not have.
+  function conformalGrow(matId, thickNm, seal = false) {
     if (!(thickNm > 0)) return;
     const { W, H, D, grid } = s;
-    const nV = Math.max(0, Math.round(thickNm / s.nmVert)), nL = Math.max(0, Math.round(thickNm / s.nmLat));
+    let nV = Math.max(0, Math.round(thickNm / s.nmVert)), nL = Math.max(0, Math.round(thickNm / s.nmLat));
+    if (seal) { nV = Math.max(1, nV); nL = Math.max(1, nL); }
+    // ALD is a gas: it reaches every face open to the outside, but not a void sealed off from it (e.g. the
+    // gap a lift-off leaves where resist scum sat under the metal)
+    const amb = seal ? ambientAir(s, (m) => m === M.AIR) : null, WH = W * H;
     const rounds = Math.max(nV, nL);
     if (!rounds) return;
     const addZ = [], addI = [];
@@ -110,7 +117,7 @@ export function createFabEngine() {
           const row = y * W;
           for (let x = 0; x < W; x++) {
             const i = row + x;
-            if (g[i] !== M.AIR) continue;
+            if (g[i] !== M.AIR || (amb && !amb[z * WH + i])) continue;
             let t = false;
             if (doVert) t = (y > 0 && g[i - W] !== M.AIR) || (y < H - 1 && g[i + W] !== M.AIR);
             if (!t && doLat) t = (x > 0 && g[i - 1] !== M.AIR) || (x < W - 1 && g[i + 1] !== M.AIR) || (gB !== null && gB[i] !== M.AIR) || (gF !== null && gF[i] !== M.AIR);
@@ -134,7 +141,47 @@ export function createFabEngine() {
           for (let k = 0; k < thickPx; k++) { const dy = y - 1 - k; if (dy >= 0) g[idx(x, dy)] = matId; }
         }
       }
-    } else conformalGrow(matId, thickNm);
+    } else conformalGrow(matId, thickNm, method === 'ald');
+  }
+
+  // Oxidation of a metal into its own oxide (OXIDE_OF): Al in air or O₂ grows a self-limiting AlOx
+  // skin, the tunnel barrier of Al/AlOx/Al junctions (and the "native oxide" that has to be removed
+  // before a good metal-metal contact). The oxide grows INTO the metal from every face open to air,
+  // depthNm deep: at least one voxel on the top faces, and on the walls only when depthNm reaches half a
+  // lateral voxel (a 2 nm skin on 15 nm voxels would otherwise eat a 15 nm slice of every wire's side and cut
+  // a film where it climbs a step). The volume change (Pilling–Bedworth 1.28 for Al) is not modelled.
+  function oxidize(material, depthNm) {
+    const ox = OXIDE_OF[material] || OXIDE_OF.AL;
+    if (!(depthNm > 0)) return 0;
+    const { W, H, D, grid } = s;
+    const nV = Math.max(1, Math.round(depthNm / s.nmVert)), nL = Math.round(depthNm / s.nmLat);
+    const rounds = Math.max(nV, nL), mark = grid.map(() => new Uint8Array(W * H));
+    // only air connected to the outside oxidises: a sealed void holds no oxygen to speak of
+    const amb = ambientAir(s, (m) => m === M.AIR), WH = W * H;
+    const open = (z, i) => (grid[z][i] === M.AIR && amb[z * WH + i] === 1) || mark[z][i] === 1;
+    let total = 0;
+    const addZ = [], addI = [];
+    for (let k = 0; k < rounds; k++) {
+      const doVert = Math.floor(((k + 1) * nV) / rounds) > Math.floor((k * nV) / rounds);
+      const doLat = Math.floor(((k + 1) * nL) / rounds) > Math.floor((k * nL) / rounds);
+      if (!doVert && !doLat) continue;
+      addZ.length = 0; addI.length = 0;
+      for (let z = 0; z < D; z++) {
+        const g = grid[z];
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+          const i = y * W + x;
+          if (g[i] !== ox.from) continue;
+          let t = false;
+          if (doVert) t = (y > 0 && open(z, i - W)) || (y < H - 1 && open(z, i + W));
+          if (!t && doLat) t = (x > 0 && open(z, i - 1)) || (x < W - 1 && open(z, i + 1)) || (z > 0 && open(z - 1, i)) || (z < D - 1 && open(z + 1, i));
+          if (t) { addZ.push(z); addI.push(i); }
+        }
+      }
+      if (!addZ.length) break;
+      for (let n = 0; n < addZ.length; n++) { grid[addZ[n]][addI[n]] = ox.to; mark[addZ[n]][addI[n]] = 1; }
+      total += addZ.length;
+    }
+    return total;
   }
 
   // form 'flake' (default): a square flake of flakeSizeNm centred on the sample, laid on the surface of
@@ -537,7 +584,13 @@ export function createFabEngine() {
     if (!s.grid) return { ok: false, msg: 'Build the substrate first.' };
     let p = params || {}, r = { ok: true };
     switch (type) {
-      case 'deposit': deposit(p.material, +p.thickness || 30, p.method || 'directional'); r.msg = `Deposited ${+p.thickness || 30} nm (${p.method || 'directional'}).`; break;
+      case 'deposit': deposit(p.material, +p.thickness || 30, p.method || 'directional'); r.msg = `Deposited ${+p.thickness || 30} nm (${p.method === 'ald' ? 'ALD, conformal' : p.method || 'directional'}).`
+        + (p.method === 'ald' && (+p.thickness || 30) < s.nmLat ? ` On the walls the film is one ${s.nmLat} nm voxel thick (thinner than a voxel), so it still seals them.` : ''); break;
+      case 'oxidize': {
+        const d = +p.thickness || 2, n = oxidize(p.material || 'AL', d), ti = p.material === 'TI';
+        r.msg = n ? `Oxidised ${d} nm of ${ti ? 'Ti' : 'Al'} into ${ti ? 'TiO₂' : 'Al₂O₃'} on every face open to air${Math.round(d / s.nmLat) < 1 ? ` (top faces only: ${d} nm is under half the ${s.nmLat} nm lateral voxel)` : ''}.` : `Nothing to oxidise: no ${ti ? 'Ti' : 'Al'} is open to air.`;
+        break;
+      }
       case 'transfer_2d': transfer2D(p.material, +p.flakeSize || 140, +p.layerThick || 1, p.form); r.msg = p.form === 'film' ? 'Transferred a continuous 2D film over the whole sample.' : 'Transferred 2D material.'; break;
       case 'spinresist': {
         const info = spinResist(+p.thickness || 120, p.type || 'positive', p.resist || 'custom', p);

@@ -38,7 +38,4 @@ repository at `00 VSCODE/EBL Workbench/repo`; commit and push from there.
 
 ## Known leftovers
 
-- The About box of the built page (`pro/src/ui/main.js`) still links to
-  `https://dex-2dphys.github.io/ebl-workbench/`, which now only says the Workbench is no longer
-  published there. Change it at the next build.
 - The DEX repository's git history still contains every version of this source and the page.

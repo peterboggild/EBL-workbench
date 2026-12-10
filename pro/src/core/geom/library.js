@@ -4,7 +4,7 @@
 // Library { name, top, cells: { [name]: Cell }, layers: [Layer] }
 // Cell    { name, shapes: [Shape], refs: [Ref] }
 // Ref     { id, cell, x, y, rot, mag, mirrorX, cols, rows, colStep: [dx, dy], rowStep: [dx, dy] }
-// Layer   { key: 'L/D', name, color, visible, purpose: 'exposure'|'design'|'marker' }
+// Layer   { key: 'L/D', name, color, visible, purpose: 'exposure'|'design'|'marker'|'device'|'hres'|'uv' }
 //
 // Lattice vectors are in the parent's coordinates (as in GDS AREF); every element of an array
 // carries the same rotation / magnification / mirror. Element (i, j) sits at
@@ -24,8 +24,13 @@ export const DEFAULT_LAYERS = [
   { key: HRES_LAYER, name: 'High-resolution PEC zones', color: '#d0368a', visible: true, purpose: 'hres' },
 ];
 
-// A layer is exposed unless it is a marker, a device-area or a high-resolution-zone layer.
-export const isExposedPurpose = (purpose) => purpose !== 'marker' && purpose !== 'device' && purpose !== 'hres';
+// A layer is exposed (by the electron beam) unless it is a marker, a device-area or a high-resolution-zone
+// layer, or a UV layer: 'uv' (2026-12-09) is written by optical lithography — a maskless aligner or a
+// photomask — so it takes no part in the e-beam exposure, PEC or writing data; Fab Studio's Expose (UV)
+// step prints it as a mask.
+export const isExposedPurpose = (purpose) => purpose !== 'marker' && purpose !== 'device' && purpose !== 'hres' && purpose !== 'uv';
+// a layer some lithography step writes (e-beam or UV)
+export const isLithoPurpose = (purpose) => isExposedPurpose(purpose) || purpose === 'uv';
 
 // High-resolution PEC: the zones (bounding boxes of the top cell's shapes on 'hres' layers) and the
 // exposed layers marked pec: 'high'. Both are corrected in full, the rest by the base method.

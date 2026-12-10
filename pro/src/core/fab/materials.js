@@ -13,13 +13,17 @@ export const M = {
   PMMA50K: 36, PMMA50K_EXP: 37, ARP617: 38, ARP617_EXP: 39,
   // high-k ALD dielectrics (2026-11-16)
   HFO2: 40, TIO2: 41,
+  // Al/AlOx/Al Josephson junctions (2026-12-09): Ti adhesion layer, Al₂O₃ (ALD or Al's own oxide),
+  // AZ nLOF 2020 (negative UV lift-off resist)
+  TI: 42, AL2O3: 43, NLOF2020: 44, NLOF2020_EXP: 45,
 };
 
 export const MAT_NAMES = ['Air', 'Resist', 'Resist (exposed)', 'Metal', 'Poly-Si', 'SiO₂', 'Si₃N₄', 'Si',
   'PMMA', 'PMMA (exposed)', 'CSAR', 'CSAR (exposed)', 'MEDUSA', 'MEDUSA (exposed)',
   'S1813', 'S1813 (exposed)', 'AZ5214E', 'AZ5214E (exposed)', 'SU-8', 'SU-8 (exposed)', 'ma-N 2400', 'ma-N 2400 (exposed)',
   'Graphene', 'MoS₂', 'hBN', 'Au', 'Cr', 'Al',
-  'ZEP 520A', 'ZEP 520A (exposed)', 'HSQ', 'HSQ (exposed)', 'mr-EBL 6000', 'mr-EBL 6000 (exposed)', 'AR-N 7520', 'AR-N 7520 (exposed)', 'PMMA 50K', 'PMMA 50K (exposed)', 'AR-P 617', 'AR-P 617 (exposed)', 'HfO₂', 'TiO₂'];
+  'ZEP 520A', 'ZEP 520A (exposed)', 'HSQ', 'HSQ (exposed)', 'mr-EBL 6000', 'mr-EBL 6000 (exposed)', 'AR-N 7520', 'AR-N 7520 (exposed)', 'PMMA 50K', 'PMMA 50K (exposed)', 'AR-P 617', 'AR-P 617 (exposed)', 'HfO₂', 'TiO₂',
+  'Ti', 'Al₂O₃ (AlOx)', 'AZ nLOF 2020', 'AZ nLOF 2020 (exposed)'];
 
 export const MAT_COLOR = [
   [255, 255, 255], [255, 170, 195], [255, 120, 160], [180, 190, 210], [160, 140, 120], [140, 210, 245], [180, 230, 180], [168, 176, 188],
@@ -29,18 +33,25 @@ export const MAT_COLOR = [
   [225, 195, 250], [175, 135, 228], [208, 228, 252], [145, 185, 238], [255, 205, 218], [226, 140, 165], [242, 226, 188], [206, 176, 112],
   [255, 222, 200], [242, 168, 140], [255, 240, 205], [236, 200, 120],
   [52, 168, 140], [125, 110, 190],
+  // Ti a darker grey than Cr; Al₂O₃ salmon: a 2 nm barrier between two grey Al layers shows in a cross-section,
+  // and a film that covers every surface does not turn the whole 3D view red
+  [150, 152, 160], [236, 160, 140], [250, 200, 230], [214, 120, 180],
 ];
 
 // step-param material names → M (METAL kept for legacy recipes)
-export const MAT_MAP = { METAL: M.AU, AU: M.AU, CR: M.CR, AL: M.AL, POLYSI: M.POLYSI, SIO2: M.SIO2, SI3N4: M.SI3N4, SI: M.SI, GRAPHENE: M.GRAPHENE, MOS2: M.MOS2, HBN: M.HBN, HFO2: M.HFO2, TIO2: M.TIO2 };
-export const RESIST_MAT_MAP = { PMMA: M.PMMA, CSAR: M.CSAR, MEDUSA: M.MEDUSA, S1813: M.S1813, AZ5214E: M.AZ5214E, SU8: M.SU8, MAN2400: M.MAN2400, ZEP: M.ZEP, HSQ: M.HSQ, MREBL: M.MREBL, ARN7520: M.ARN7520, PMMA50K: M.PMMA50K, ARP617: M.ARP617, custom: M.RESIST };
+export const MAT_MAP = { METAL: M.AU, AU: M.AU, CR: M.CR, AL: M.AL, POLYSI: M.POLYSI, SIO2: M.SIO2, SI3N4: M.SI3N4, SI: M.SI, GRAPHENE: M.GRAPHENE, MOS2: M.MOS2, HBN: M.HBN, HFO2: M.HFO2, TIO2: M.TIO2, TI: M.TI, AL2O3: M.AL2O3 };
+export const RESIST_MAT_MAP = { PMMA: M.PMMA, CSAR: M.CSAR, MEDUSA: M.MEDUSA, S1813: M.S1813, AZ5214E: M.AZ5214E, SU8: M.SU8, MAN2400: M.MAN2400, ZEP: M.ZEP, HSQ: M.HSQ, MREBL: M.MREBL, ARN7520: M.ARN7520, PMMA50K: M.PMMA50K, ARP617: M.ARP617, NLOF2020: M.NLOF2020, custom: M.RESIST };
 
-export const isMetal = (m) => m === M.AU || m === M.CR || m === M.AL || m === M.METAL;
+export const isMetal = (m) => m === M.AU || m === M.CR || m === M.AL || m === M.TI || m === M.METAL;
+// What an oxidation step turns a material into (oxidize in engine.js): Al into its own Al₂O₃ (native
+// oxide in air, or a controlled O₂ exposure — the classic Al/AlOx/Al junction barrier), Ti into TiO₂.
+export const OXIDE_OF = { AL: { from: M.AL, to: M.AL2O3 }, TI: { from: M.TI, to: M.TIO2 } };
+export const OXIDIZE_MATERIALS = { AL: 'Al → Al₂O₃ (AlOx)', TI: 'Ti → TiO₂' };
 export const is2DFlakeMaterial = (m) => m === M.GRAPHENE || m === M.MOS2 || m === M.HBN;
 export const isSF6Etchable = (m) => m === M.MOS2 || m === M.HBN;
 
-const UNEXP = new Set([M.RESIST, M.PMMA, M.CSAR, M.MEDUSA, M.S1813, M.AZ5214E, M.SU8, M.MAN2400, M.ZEP, M.HSQ, M.MREBL, M.ARN7520, M.PMMA50K, M.ARP617]);
-const EXP = new Set([M.RESIST_EXP, M.PMMA_EXP, M.CSAR_EXP, M.MEDUSA_EXP, M.S1813_EXP, M.AZ5214E_EXP, M.SU8_EXP, M.MAN2400_EXP, M.ZEP_EXP, M.HSQ_EXP, M.MREBL_EXP, M.ARN7520_EXP, M.PMMA50K_EXP, M.ARP617_EXP]);
+const UNEXP = new Set([M.RESIST, M.PMMA, M.CSAR, M.MEDUSA, M.S1813, M.AZ5214E, M.SU8, M.MAN2400, M.ZEP, M.HSQ, M.MREBL, M.ARN7520, M.PMMA50K, M.ARP617, M.NLOF2020]);
+const EXP = new Set([M.RESIST_EXP, M.PMMA_EXP, M.CSAR_EXP, M.MEDUSA_EXP, M.S1813_EXP, M.AZ5214E_EXP, M.SU8_EXP, M.MAN2400_EXP, M.ZEP_EXP, M.HSQ_EXP, M.MREBL_EXP, M.ARN7520_EXP, M.PMMA50K_EXP, M.ARP617_EXP, M.NLOF2020_EXP]);
 export const isResistUnexp = (m) => UNEXP.has(m);
 export const isResistExp = (m) => EXP.has(m);
 export const isResist = (m) => UNEXP.has(m) || EXP.has(m);
@@ -73,6 +84,10 @@ export const RESIST_PRESETS = {
   AZ5214E: { type: 'negative', dose: 70,  contrast: 2.2, D100: 85,  darkErosion: 3.5, sidewall: 90, scum: 2,   developers: ['AZ400K', 'MF319'], cal: { developer: 'AZ400K', timeS: 60, tempC: 21 } },
   SU8:     { type: 'negative', dose: 180, contrast: 1.8, D100: 220, darkErosion: 0.8, sidewall: 90, scum: 0.5, developers: ['SU8_DEV'], cal: { developer: 'SU8_DEV', timeS: 60, tempC: 21 } },
   MAN2400: { type: 'negative', dose: 120, contrast: 2.1, D100: 140, darkErosion: 1.2, sidewall: 90, scum: 1,   developers: ['MAD525'], cal: { developer: 'MAD525', timeS: 60, tempC: 21 } },
+  // AZ nLOF 2020: negative i-line resist for lift-off (cross-linked by a 110 °C post-exposure bake,
+  // developed in 2.38 % TMAH, e.g. AZ 726 MIF). Teaching values like the others, in mJ/cm² as written
+  // by a maskless aligner; the 10855 SQUID process wrote 300 and called it a deliberate overdose.
+  NLOF2020: { type: 'negative', dose: 300, contrast: 3, D100: 200, darkErosion: 1, sidewall: 90, scum: 1, developers: ['TMAH238', 'MF319'], cal: { developer: 'TMAH238', timeS: 60, tempC: 21 } },
 };
 // Fab Studio's two levels. LEARNING: the studio's generic teaching resists and developers (the presets
 // above). ADVANCED: the resist library's resists and their curves (each with the conditions it was
@@ -98,14 +113,15 @@ export const LIBRARY_PRESETS = Object.fromEntries(BUILTIN_RESISTS.map((r) => [r.
 for (const [k, p] of Object.entries(LIBRARY_PRESETS)) if (!RESIST_PRESETS[k]) RESIST_PRESETS[k] = p;   // ZEP, HSQ, MREBL, ARN7520
 // the preset a resist on the sample answers to: its library entry when the spin step chose one
 export const presetOf = (name, lib) => (lib && LIBRARY_PRESETS[lib]) || RESIST_PRESETS[name];
-export const RESIST_LABELS = { PMMA: 'PMMA (positive)', PMMA50K: 'PMMA 50K, low MW (positive; bilayer bottom)', CSAR: 'CSAR 62 (positive)', ZEP: 'ZEP 520A (positive)', HSQ: 'HSQ (negative)', MREBL: 'mr-EBL 6000 (negative)', ARN7520: 'AR-N 7520 New (negative)', MEDUSA: 'MEDUSA 82 (negative)', S1813: 'S1813 (UV, positive)', AZ5214E: 'AZ5214E (UV, image reversal)', SU8: 'SU-8 (UV, negative)', MAN2400: 'ma-N 2400 (UV, negative)', custom: 'Custom…' };
+export const RESIST_LABELS = { PMMA: 'PMMA (positive)', PMMA50K: 'PMMA 50K, low MW (positive; bilayer bottom)', CSAR: 'CSAR 62 (positive)', ZEP: 'ZEP 520A (positive)', HSQ: 'HSQ (negative)', MREBL: 'mr-EBL 6000 (negative)', ARN7520: 'AR-N 7520 New (negative)', MEDUSA: 'MEDUSA 82 (negative)', S1813: 'S1813 (UV, positive)', AZ5214E: 'AZ5214E (UV, image reversal)', SU8: 'SU-8 (UV, negative)', MAN2400: 'ma-N 2400 (UV, negative)', NLOF2020: 'AZ nLOF 2020 (UV, negative, lift-off)', custom: 'Custom…' };
 export const DEVELOPERS = { MIBK_IPA: 'MIBK:IPA 1:3', IPA: 'IPA stop / rinse', MF319: 'MF-319 / AZ MIF', AZ400K: 'AZ 400K (diluted)', SU8_DEV: 'PGMEA (SU-8 developer)', MAD525: 'ma-D 525' };
 export const STUDIO_DEVELOPERS = { ...DEVELOPERS };
 // and the resist library's developers (the studio's own names win)
 for (const [k, v] of Object.entries(DEV_NAMES)) if (!(k in DEVELOPERS)) DEVELOPERS[k] = v;
 
-export const DEPOSIT_MATERIALS = { AU: 'Au — gold', CR: 'Cr — chromium', AL: 'Al — aluminium', SIO2: 'SiO₂', POLYSI: 'Poly-Si', SI3N4: 'Si₃N₄', HFO2: 'HfO₂ — ALD high-k', TIO2: 'TiO₂ — ALD high-k' };
-export const ETCH_MATERIALS = { SIO2: 'SiO₂', SI: 'Si', POLYSI: 'Poly-Si', SI3N4: 'Si₃N₄', HFO2: 'HfO₂', TIO2: 'TiO₂', AU: 'Au', CR: 'Cr', AL: 'Al' };
+export const DEPOSIT_MATERIALS = { AU: 'Au — gold', CR: 'Cr — chromium', AL: 'Al — aluminium', SIO2: 'SiO₂', POLYSI: 'Poly-Si', SI3N4: 'Si₃N₄', HFO2: 'HfO₂ — ALD high-k', TIO2: 'TiO₂ — ALD high-k', TI: 'Ti — titanium (adhesion layer)', AL2O3: 'Al₂O₃ — ALD alumina' };
+export const DEPOSIT_METHODS = { directional: 'Directional (evaporation)', conformal: 'Conformal (sputtering / CVD)', ald: 'ALD (conformal, seals every face)' };
+export const ETCH_MATERIALS = { SIO2: 'SiO₂', SI: 'Si', POLYSI: 'Poly-Si', SI3N4: 'Si₃N₄', HFO2: 'HfO₂', TIO2: 'TiO₂', AL2O3: 'Al₂O₃', AU: 'Au', CR: 'Cr', TI: 'Ti', AL: 'Al' };
 // What each etch target is etched with in practice. The engine's RIE and wet etches are generic (a
 // depth, a selectivity to resist, one material attacked); these notes say what chemistry a real
 // process would use and what it would also attack, which the engine does not model.
@@ -120,6 +136,8 @@ export const ETCH_NOTES = {
     AU: 'Ar ion milling (Au has no volatile compounds at room temperature): redeposition on the walls.',
     CR: 'Cl₂/O₂ RIE (volatile CrO₂Cl₂), or wet Cr etchant.',
     AL: 'Cl₂/BCl₃ RIE; rinse at once afterwards (Cl residue corrodes Al).',
+    AL2O3: 'BCl₃/Cl₂ (+Ar) ICP: slow (≈ 5–30 nm/min) and largely physical; fluorine plasmas leave AlF₃ and stop — Al₂O₃ is a common hard mask and etch stop for fluorine RIE. A 1–3 nm native or tunnel oxide is removed before contacting by Ar ion milling in the evaporator.',
+    TI: 'Cl₂- or fluorine-based RIE (TiCl₄ and TiF₄ are volatile).',
   },
   wet: {
     SIO2: 'BHF (7:1): ≈ 70–100 nm/min on thermal oxide, faster on deposited oxide.',
@@ -130,7 +148,9 @@ export const ETCH_NOTES = {
     TIO2: 'Dilute HF (fast), or hot H₂SO₄ / SC-1 (NH₄OH + H₂O₂, slow). Amorphous ALD TiO₂ etches much faster than crystallised (anatase) film. HF also attacks SiO₂ — not modelled.',
     AU: 'KI/I₂ gold etchant.',
     CR: 'Ceric ammonium nitrate Cr etchant.',
-    AL: 'H₃PO₄-based Al etchant (≈ 40 °C).',
+    AL: 'H₃PO₄-based Al etchant (≈ 40 °C), or TMAH / AZ MIF developer — which is how a thin Al charge-dissipation layer on an e-beam resist is removed before development.',
+    AL2O3: 'Dilute HF, hot H₃PO₄, or TMAH / KOH (amorphous ALD Al₂O₃ dissolves in TMAH developers at ≈ 1–5 nm/min — mind it when developing on top of an ALD film). HF also attacks SiO₂ — not modelled.',
+    TI: 'Dilute HF (fast) or H₂O₂/NH₄OH; HF also attacks SiO₂ — not modelled.',
   },
 };
 export const TRANSFER_MATERIALS = { GRAPHENE: 'Graphene', MOS2: 'MoS₂', HBN_GRAPHENE_HBN: 'hBN / graphene / hBN stack' };

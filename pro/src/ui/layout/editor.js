@@ -947,13 +947,13 @@ export function createLayoutEditor(app) {
       + `<input type="color" value="${esc(l.color)}">`
       + `<span class="grow"><input class="name" value="${esc(l.name)}"></span>`
       + `<input class="key" value="${esc(l.key)}" title="GDS layer/datatype">`
-      + `<span class="meta">${l.purpose === 'marker' ? 'marker' : l.purpose === 'device' ? 'device' : l.purpose === 'hres' ? 'PEC zone' : l.pec === 'high' ? 'high PEC' : ''}</span></div>`).join('');
+      + `<span class="meta"${l.purpose === 'uv' ? ' title="Written by UV lithography (maskless aligner or photomask): not part of the e-beam exposure, PEC or writing data. Fab Studio\'s Expose (UV) step prints it as a mask."' : ''}>${l.purpose === 'marker' ? 'marker' : l.purpose === 'device' ? 'device' : l.purpose === 'hres' ? 'PEC zone' : l.purpose === 'uv' ? 'UV' : l.pec === 'high' ? 'high PEC' : ''}</span></div>`).join('');
     updateLayerBeam();
   }
   // beam step and current of the active layer (only exposed layers are written; defaults 5 nm, 2 nA)
   function updateLayerBeam() {
     const l = lib().layers.find((o) => o.key === ed.activeLayer);
-    const written = !!l && l.purpose !== 'marker' && l.purpose !== 'device' && l.purpose !== 'hres';
+    const written = !!l && l.purpose !== 'marker' && l.purpose !== 'device' && l.purpose !== 'hres' && l.purpose !== 'uv';
     $('layerStep').value = written ? (l.step ?? 5) : ''; $('layerCur').value = written ? (l.current ?? 2) : '';
     $('layerStep').disabled = $('layerCur').disabled = !written;
     $('layerPec').value = written && l.pec === 'high' ? 'high' : 'standard'; $('layerPec').disabled = !written;

@@ -1862,3 +1862,96 @@ and the modules). Until 2026-11-17 these were "plugins" with a tab each; that co
   no change beyond its step label.
 - **Gate:** G20 (engine: coverage, connectivity over electrodes, flake unchanged, hBN stack order, patterning by
   O₂ plasma; page: the form, the stored step, the flow text).
+
+## 15. The SQUID example; ALD, oxidation, UV layers (2026-12-09)
+
+Peter: "build this process for a SQUID into EBL Workbench … both pattern designer and the process flow designer",
+from the DTU 10855 course report *Fabrication and Characterization of SQUIDs* (Lapoudi, Molla, Jeppesen, Dec 2026),
+then "compare the final result in the process flow with the one in the report, and make any correction to make it match".
+
+- **The project** `projects/SQUID - Al-AlOx-Al junctions, 10855 course project.ebw.json` is generated, not drawn:
+  `src/core/examples/squid.js` (DOM-free; every number from the report with its section), written by
+  `node tools/make-examples.mjs`. Layout: WAFER (60 chips, rows 6-8-8-8-8-8-8-6, 10.05 mm pitch, wafer edge and
+  chip names A1–H8 in seven-segment rectangles on the marker layer) → CHIP (45 SQUIDs R0–R8 × C0–C4, 575 µm
+  margin, EBL alignment crosses and the MLA resolution marks of Fig. 3.3) → SQUID_RrCc (500 µm pads, 200 × 40 µm
+  leads, 50 µm apart; EBL I: Al patch over the left lead + the loop's left wire; EBL II: patch over the right lead,
+  right wire, two arms crossing the left wire = two W × W cross junctions around a 20 µm × L loop). The lead/patch
+  sizes are read from the figures; the report gives parameters, not a drawing. Device labels left out.
+- **PSF:** the Workbench's own Monte Carlo for the stack (100 kV, 250 nm CSAR on 600 nm SiO₂ on Si, beam + SE
+  blur 8 nm), stored in `src/core/examples/squid-psf.json` (`node test/run-squid-mc.mjs`): α 8.5 nm, β 29.2 µm,
+  η 0.61, mid-range 81 nm. **PEC** as BEAMER did it: per-shape correction, EBL I and EBL II each on its own
+  (`correctSquid`, `onlyLayer`), base dose 300 µC/cm².
+- **Six flows** on four device areas of chip D3 (the chip measured in the cryostat; C1 = the 1600 µm² loop of
+  Fig. A.8): as in the report on the 500 nm junction (3D), along a 2 µm loop arm (2D), Au lead → Al wire (2D), the
+  50 nm junction (3D); the report's fixes (§4.1: descum before each Al, native oxide milled off, 10 ALD cycles);
+  and the first MLA run with the pattern not inverted (§2.4).
+- **New in the engine and the page** (needed by the process):
+  - materials Ti (42), Al₂O₃ (43), AZ nLOF 2020 (44/45, a Learning UV resist, TMAH); MC material Al₂O₃ (3.0 g/cm³);
+  - deposit method **`ald`**: conformal, at least one voxel on every face (a 2.3 nm film on 15 nm voxels still
+    seals the walls; plain `conformal` is unchanged, so G5's identity with the studio holds). ALD reaches only air
+    connected to the outside (`ambientAir`), not a void sealed under a film;
+  - step **`oxidize`** (AL → Al₂O₃, TI → TiO₂): grows into the metal from faces open to the outside, ≥ 1 voxel on
+    top faces, on walls only when the depth reaches half a lateral voxel (a whole-voxel skin cut films at steps);
+  - layer purpose **`uv`**: written by optical lithography, so not part of the e-beam exposure, PEC, shot count;
+    **Expose (UV)** from the layout prints one layer as a sharp mask (field `designed`, no PSF), in mJ/cm², with
+    **Invert (dark field)** — what a negative lift-off resist needs (the report's §2.4 mistake). `isLithoPurpose`.
+- **Compared with the report, and corrected** (`test/probe-squid*.mjs`):
+  - at the report's 300 µC/cm² with PEC the narrow wires did not clear (peak 205–245 µC/cm² against D₁₀₀ 294 for
+    CSAR moved to 250 nm and ZED-N50), while the report's chips were *over*-exposed at every width. Fab Studio
+    develops column by column, so a line opens only where it gets D₁₀₀; in the lab the developer also dissolves
+    sideways into an edge's partly exposed resist (edge ≈ D₀–D₅₀). `EBL_SCALE = 2` stands in for that; the layout
+    keeps 300. Widths then come out as drawn within a voxel (48/50, 480/500, 1995/2000 nm); the SEM's further
+    25–50 nm (74.8, 552, 2038 nm) is not reproduced — widths do not grow before × 2.5 with this PSF;
+  - MC beam blur 2 → 8 nm (the app default; 2 was my slip);
+  - final devices now match Fig. A.1 step 12.2: Ti 10/Au 80 on 600 nm SiO₂, Al₁ 98 nm directly on the Au and on
+    down to the SiO₂, Al₂ 98 / AlOx 4 nm (2 native + 2.3 ALD) / Al₁ 98 at the junction; with the fixes, 1 nm;
+    AFM step of the first wire 103.5 nm in the report, 100 + oxide here;
+  - **left as a finding, not fixed:** as in the report (100 nm Al₂ over Al₁ 100 nm + 4 nm oxide), the top arm
+    misses the step by ≈ 2 nm with perfectly directional evaporation and vertical voxel walls, so it is cut at both
+    sides of the junction; with the fixes (1 nm barrier) it just connects. The report's SEM shows connected arms:
+    real films cover a step this marginal. A real design rule all the same (top electrode thicker than the step).
+- **Not modelled:** deposition rates and roughness (Table 4.1), Al hillocks at 200 °C, ultrasonic lift-off damage,
+  alignment, TMAH dissolving ALD Al₂O₃, the oxide's volume change.
+- **Gate:** G21 (engine: ALD seal, oxidation, sealed voids; layout counts; the page: layer lists of the two
+  exposure steps, every flow's final stack, the inverted-mask mistake).
+
+## 16. Wafer-scale correction: the guard, islands, context classes (2026-12-10)
+
+Peter: "it still is a problem that the program cannot fragment for instance this device, even the Pro version",
+then "go ahead with 1–3 and test on the SQUID wafer".
+
+**Measured before** (Node, fractured, long range only): one SQUID chip 85 k fragments, 7 s, 0.45 GB, doses 380–458;
+the wafer 5.1 M fragments (60 classes, one per chip), 7.5 GB, 107 s — and every fragment at the base dose 300.
+
+1. **Guard** (`engine.prepare`). `lrGridFor` caps a grid at 1800 cells; past that the cell grows, and the PSF was
+   re-split at 2 × the cell — at 56 µm (a 100 mm wafer) β = 29 µm went to the "short range", which long-range
+   mode replaces by an infinite-area constant: nothing left to correct. Now when the cell would exceed β/4,
+   prepare keeps the fine split (`fineSplit`, `fineK`) and returns `parts: true`; below β/4 it is unchanged
+   (`prepareAny`, the old code, so chip-sized runs are bit-identical). `raster` (maps) keeps `prepareAny`: a map's
+   short-range blur carries whatever the coarse split moved there, so a wafer map stays consistent.
+2. **Islands** (`engine.lrParts`). With `parts`, `doseAt` and `lrOperator` bucket the points on cells of the grid
+   margin (0.75 × the long range's reach), join touching buckets (union-find, 8-neighbourhood) into islands, cut
+   any island wider than one grid allows into tiles, and give each part its own grid at the fine cell (kernel
+   spectra shared by grid size). Each grid takes in every source within its margin, so the answer does not
+   depend on the grouping. The native core takes one grid: `data: {parts}` makes both Pro paths decline the
+   solve, which runs in JavaScript.
+3. **Context classes** (`fractured.js`). The interaction distance is the same margin. Along an array axis whose
+   neighbouring elements are further apart than that, the axis is one class — but only in an *isolated* array, one
+   whose box grown by it meets no other array and no top object (the first version collapsed axes regardless, and
+   G5H caught it: two gratings 120 µm apart, made one array by recoverArrays, sit among different pads; 3.9 % off).
+   Isolated arrays share classes by signature (cell,
+   placement, dose scale, and — only along axes that interact — array shape and position): one fractured cell,
+   referenced by every placement. `shareClasses: false` restores the old classes. Dense arrays are unchanged
+   (gate: 40 × 40 at 1 µm, the same 196 classes and doses).
+- **Bug found on the way:** `makeCovered` found no candidates in a one-row array with `rowStep [0, 0]` (a singular
+  lattice matrix), so touching shapes in it never became joints (wafer 0, chip 11 955). Now the element index comes
+  from the projection on the one step.
+- **Measured after:** wafer 85 k fragments, 1 class (8 placements), 0.44 GB, 7–13 s in Node, doses = the chip's;
+  without sharing (islands alone) 2700 islands, corrected properly (3 iterations, 0.06 %), 316 s, 7 GB. In the page
+  (browser, 16 helpers): long range only 11 s, worst 0.14 % after rounding; full PSF 77 s — not converged, 600
+  points held at a dose limit, worst 10.9 %, *the same on one chip alone* (the worst on a 20 nm wire of row R0):
+  a property of this design under "edges at ½", not of the wafer.
+- Not done (TODO): adaptive edge segments (4), automatic critical zones (5), one lithography layer at a time (6) —
+  the full-PSF run treats EBL I and II as one exposure — and compact fragment storage (7).
+- **Gate:** G22 (14): the guard, islands = each alone, lrOperator on islands, sharing on a mini wafer = one device
+  alone, islands carry it without sharing, joints in one-row arrays, dense arrays unchanged, the SQUID wafer.

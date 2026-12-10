@@ -63,7 +63,7 @@ try {
     if (!core || !core.alive || req.kind === 'fracture') return null;
     try {
       if (req.kind === 'solve') {
-        if (req.sr.token == null || (req.lr && req.lr.fixed)) return null;   // a fixed (context) source: the core does not take one yet
+        if (req.sr.token == null || (req.lr && (req.lr.fixed || req.lr.parts))) return null;   // a fixed (context) source, or islands (several long-range grids): the core does not take them yet
         const P = req.prob;
         const res = await send('pecSolve', () => ({ token: req.sr.token, prob: P, pts: req.pts.xy || Float64Array.from(req.pts.flat()), lr: req.lr }), 'solve');
         const ok = res && res.write instanceof Float64Array && res.write.length === P.nF && res.cls instanceof Int32Array && res.cls.length === P.nF

@@ -646,7 +646,7 @@ export function createExposureTab(app) {
     const lines = [];
     for (const [key, [area, charge]] of sumCell(lib.top)) {
       const l = layers.find((o) => o.key === key) || {};
-      if (l.purpose === 'marker' || l.purpose === 'device' || !(area > 0)) continue;
+      if (l.purpose === 'marker' || l.purpose === 'device' || l.purpose === 'hres' || l.purpose === 'uv' || !(area > 0)) continue;
       const step = l.step ?? 5, I = (l.current ?? 2) * 1e-9;
       const shots = area / (step * step), seconds = (charge * 1e-6 * 1e-14) / I;   // µC/cm² × nm² → C
       shotsAll += shots; secAll += seconds;

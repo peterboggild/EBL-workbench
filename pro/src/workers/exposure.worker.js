@@ -161,7 +161,7 @@ self.onmessage = (ev) => {
           if (!m.native || req.kind === 'fracture') return null;     // the fracture runs on the helpers
           try {
             if (req.kind === 'solve') {        // with the operator the core kept (P2b)
-              if (!m.nativeSolve || req.sr.token == null || (req.lr && req.lr.fixed)) return null;   // a fixed (context) source: the core does not take one yet
+              if (!m.nativeSolve || req.sr.token == null || (req.lr && (req.lr.fixed || req.lr.parts))) return null;   // a fixed (context) source, or islands (several long-range grids): the core does not take them yet
               const P = req.prob, res = await toCore({ op: 'pecSolve', token: req.sr.token, prob: P, pts: req.pts.xy || req.pts.flat(), lr: req.lr });
               const ok = res && res.write instanceof Float64Array && res.write.length === P.nF && res.cls instanceof Int32Array && res.cls.length === P.nF
                 && res.classes instanceof Float64Array && res.classes.length === P.classes && res.gotQ instanceof Float64Array && res.gotQ.length === P.nP

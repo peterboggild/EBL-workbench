@@ -78,7 +78,7 @@ function showAbout() {
     <p>The tutorial videos (the green <b>T</b> beside each tab) are AI-generated.</p>
     <p>Free to use for students and staff at DTU. Users outside DTU must ask for permission first: Peter Bøggild, <a href="mailto:pbog@dtu.dk">pbog@dtu.dk</a>. Questions, bug reports and suggestions are welcome at the same address.</p>
     ${coreStatus()}
-    <p class="hint">Build ${esc(BUILD)}${document.title.includes('Pro') ? ' · Pro (desktop backend)' : ''} · <a href="https://dex-2dphys.github.io/ebl-workbench/" target="_blank" rel="noopener">dex-2dphys.github.io/ebl-workbench</a></p></div>`,
+    <p class="hint">Build ${esc(BUILD)}${document.title.includes('Pro') ? ' · Pro (desktop backend)' : ''} · <a href="https://github.com/peterboggild/EBL-workbench" target="_blank" rel="noopener">github.com/peterboggild/EBL-workbench</a></p></div>`,
     buttons: [{ label: 'Close', primary: true }] });
 }
 $('brand').addEventListener('click', (e) => { if (!e.target.closest('.pro')) showAbout(); });

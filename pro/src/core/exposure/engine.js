@@ -39,8 +39,17 @@ export function createEngine(project, { hFactor = 8, maxPolygons = 250000, doseO
   const scene = sharedScene || sceneCache();   // objects + bucket index per cell, for this engine's lifetime
 
   // Split and long-range grid for a region. The split depends on the grid cell (terms narrower
-  // than 2h move to the short range), so the cell is chosen first.
-  function prepare(roi) {
+  // than 2h move to the short range), so the cell is chosen first. A region too large for one grid
+  // (1800 cells a side) gets a coarser cell — fine for a chip (a 10 mm chip: 5.6 µm cells against
+  // β ≈ 30 µm), but past β/4 the backscatter itself would be re-split into the "short range" (a
+  // 100 mm wafer: 56 µm cells), which a long-range-only correction then ignores (2026-12-10: every
+  // fragment of the SQUID wafer came back at its base dose). There prepare keeps the fine split and
+  // says `parts`: the long range is then computed on islands of the points (lrParts), each with its own
+  // grid at the fine cell. Below β/4 nothing changes.
+  const fineSplit = splitPSF(psf, { coarseCellNm: hTarget });
+  fineSplit.exactTerms = exact;
+  const fineK = srCumulative(fineSplit, exact);
+  function prepareAny(roi) {
     let split = splitPSF(psf, { coarseCellNm: hTarget });
     let grid = lrGridFor(roi, split, hTarget);
     if (grid.dx > hTarget * 1.0001) {
@@ -50,6 +59,63 @@ export function createEngine(project, { hFactor = 8, maxPolygons = 250000, doseO
     split.exactTerms = exact;
     return { split, grid, K: srCumulative(split, exact) };
   }
+  function prepare(roi) {
+    const g = lrGridFor(roi, fineSplit, hTarget);
+    if (g.dx > betaMax / 4) return { split: fineSplit, grid: { x0: roi.x1, y0: roi.y1, dx: hTarget, nx: 0, ny: 0 }, K: fineK, parts: true };
+    return prepareAny(roi);
+  }
+  const hasLR = (split) => split.lr.terms.length > 0 || !split.exactTerms;
+
+  // Islands of points for the long range (prepare's `parts`): points are bucketed on cells of the grid
+  // margin, occupied buckets that touch are one island, and an island wider than one grid allows is cut
+  // into tiles. Each part's grid covers its points + the margin at the fine cell, and takes in every
+  // source within it, so the result does not depend on how the points were grouped — only the cost does.
+  // → [{idx: Int32Array of point indices, bb}]
+  function lrParts(xy) {
+    const n = xy.length >> 1;
+    const margin = 0.75 * lrReach(fineSplit), b = Math.max(margin, 10 * hTarget);
+    const maxSpan = Math.max(b, 1800 * hTarget - 2 * margin - 2 * hTarget);
+    const O = 2097152, S = 4194304, bucket = new Map(), keyOf = (i, j) => (i + O) * S + (j + O);   // |i|, |j| < 2²¹ buckets
+    const bi = new Int32Array(n), bj = new Int32Array(n);
+    for (let k = 0; k < n; k++) {
+      const i = Math.floor(xy[2 * k] / b), j = Math.floor(xy[2 * k + 1] / b);
+      bi[k] = i; bj[k] = j;
+      const key = keyOf(i, j);
+      if (!bucket.has(key)) bucket.set(key, bucket.size);
+    }
+    // union-find over occupied buckets, 8-neighbourhood
+    const keys = [...bucket.keys()], parent = new Int32Array(keys.length).map((_, q) => q);
+    const find = (q) => { while (parent[q] !== q) { parent[q] = parent[parent[q]]; q = parent[q]; } return q; };
+    for (const key of keys) {
+      const q = bucket.get(key), i = Math.floor(key / S) - O, j = (key % S) - O;
+      for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+        const o = bucket.get(keyOf(i + di, j + dj));
+        if (o != null) { const ra = find(q), rb = find(o); if (ra !== rb) parent[ra] = rb; }
+      }
+    }
+    // islands → points; then each island's bounding box, and tiles where it is too wide
+    const isl = new Map();
+    for (let k = 0; k < n; k++) {
+      const r = find(bucket.get(keyOf(bi[k], bj[k])));
+      let e = isl.get(r); if (!e) isl.set(r, (e = { idx: [], bb: { x1: Infinity, y1: Infinity, x2: -Infinity, y2: -Infinity } }));
+      e.idx.push(k); const x = xy[2 * k], y = xy[2 * k + 1];
+      if (x < e.bb.x1) e.bb.x1 = x; if (x > e.bb.x2) e.bb.x2 = x; if (y < e.bb.y1) e.bb.y1 = y; if (y > e.bb.y2) e.bb.y2 = y;
+    }
+    const parts = [];
+    for (const e of isl.values()) {
+      if (e.bb.x2 - e.bb.x1 <= maxSpan && e.bb.y2 - e.bb.y1 <= maxSpan) { parts.push({ idx: Int32Array.from(e.idx), bb: e.bb }); continue; }
+      const tiles = new Map();
+      for (const k of e.idx) {
+        const key = `${Math.floor((xy[2 * k] - e.bb.x1) / maxSpan)},${Math.floor((xy[2 * k + 1] - e.bb.y1) / maxSpan)}`;
+        let t = tiles.get(key); if (!t) tiles.set(key, (t = []));
+        t.push(k);
+      }
+      for (const t of tiles.values()) { const idx = Int32Array.from(t); parts.push({ idx, bb: boundsXY(xy, t) }); }
+    }
+    return parts;
+  }
+  // the grid of one part: always the fine cell
+  const partGrid = (bb) => lrGridFor(bb, fineSplit, hTarget, Infinity);
 
   // points: an array of [x, y] or a flat set {xy, length} (geom/points.js)
   function boundsOf(points) { return boundsXY(toXY(points)); }
@@ -83,9 +149,20 @@ export function createEngine(project, { hFactor = 8, maxPolygons = 250000, doseO
       }
       return out;
     }
-    const { split, grid, K } = prepare(roi);
+    const P = prepare(roi), { split, grid, K } = P;
     // 'shortrange': the short-range part alone (forward scattering and the fast secondaries)
-    const lr = field !== 'shortrange' && (split.lr.terms.length || !split.exactTerms) ? buildLRField(lib, top, split, grid, writeOf, scene) : null;
+    const wantLR = field !== 'shortrange' && hasLR(split);
+    const lr = wantLR && !P.parts ? buildLRField(lib, top, split, grid, writeOf, scene) : null;
+    // islands, each on its own grid at the fine cell (see prepare): the long range per point
+    let lrv = null;
+    if (wantLR && P.parts) {
+      lrv = new Float64Array(n);
+      for (const part of lrParts(xy)) {
+        const f = buildLRField(lib, top, fineSplit, partGrid(part.bb), writeOf, scene);
+        for (const k of part.idx) lrv[k] = f.sampleAt(xy[2 * k], xy[2 * k + 1]);
+      }
+      if (field === 'longrange') return lrv;
+    }
     if (field === 'longrange') { for (let k = 0; k < n; k++) out[k] = lr ? lr.sampleAt(xy[2 * k], xy[2 * k + 1]) : 0; return out; }
     // Short range: polygons within reach, gathered per tile so that points spread over a chip
     // (control points of a correction) never pull in the whole chip at once.
@@ -99,7 +176,7 @@ export function createEngine(project, { hFactor = 8, maxPolygons = 250000, doseO
       const index = polys.length ? indexPolygons(polys, Math.max(K.rMax, 50)) : null;
       for (const k of ks) {
         const x = xy[2 * k], y = xy[2 * k + 1];
-        out[k] = (index ? srAt(K, polys, index, x, y) : 0) + (lr ? lr.sampleAt(x, y) : 0);
+        out[k] = (index ? srAt(K, polys, index, x, y) : 0) + (lrv ? lrv[k] : lr ? lr.sampleAt(x, y) : 0);
       }
     }
     return out;
@@ -182,8 +259,34 @@ export function createEngine(project, { hFactor = 8, maxPolygons = 250000, doseO
     const xy = toXY(points), n = xy.length >> 1;
     const zero = () => new Float64Array(n);
     if (!n || !bbox) return { apply: zero, entries: 0 };
-    const { split, grid } = prepare(boundsXY(xy));
+    const P = prepare(boundsXY(xy)), { split, grid } = P;
     if (!(split.lr.terms.length || !split.exactTerms)) return { apply: zero, entries: 0 };
+    if (P.parts) {
+      // islands (see prepare): one operator per island on its own fine grid, the results put together.
+      // Not given to the native core (it takes one grid): data says how many parts, and callers decline.
+      const specs = new Map();                                 // islands of one grid size share a kernel spectrum
+      const specOf = (g) => { const k = g.nx + ',' + g.ny; let s = specs.get(k); if (!s) specs.set(k, (s = lrSpectrum(fineSplit, g))); return s; };
+      const parts = lrParts(xy).map((part) => {
+        const g = partGrid(part.bb), keys = [], cells = [], ws = [];
+        rasterize(lib, top, g, () => 1, null, (cell, v, s) => { keys.push(keyOf(s)); cells.push(cell); ws.push(v); }, scene);
+        return { idx: part.idx, g, K: Int32Array.from(keys), Cl: Int32Array.from(cells), Wt: Float64Array.from(ws), spec: specOf(g),
+          fixed: fixedOf ? fixedOf({ x0: g.x0, y0: g.y0, dx: g.dx, nx: g.nx, ny: g.ny }) : null };
+      });
+      return {
+        entries: parts.reduce((a, p) => a + p.K.length, 0), parts: parts.length,
+        data: { parts: parts.length },
+        apply(dose) {
+          const out = new Float64Array(n);
+          for (const p of parts) {
+            const density = p.fixed ? Float32Array.from(p.fixed) : new Float32Array(p.g.nx * p.g.ny);
+            for (let q = 0; q < p.K.length; q++) density[p.Cl[q]] += dose[p.K[q]] * p.Wt[q];
+            const sample = lrSampler(p.g, convolve(density, p.g.nx, p.g.ny, p.spec));
+            for (const k of p.idx) out[k] = sample(xy[2 * k], xy[2 * k + 1]);
+          }
+          return out;
+        },
+      };
+    }
     const keys = [], cells = [], ws = [];
     rasterize(lib, top, grid, () => 1, null, (cell, v, s) => { keys.push(keyOf(s)); cells.push(cell); ws.push(v); }, scene);
     const K = Int32Array.from(keys), Cl = Int32Array.from(cells), Wt = Float64Array.from(ws);
@@ -216,7 +319,9 @@ export function createEngine(project, { hFactor = 8, maxPolygons = 250000, doseO
       return Float32Array.from(doseAt(pts, 'delivered'));
     }
     const roi = { x1: x0, y1: y0, x2: x0 + nx * dx, y2: y0 + ny * dx };
-    const { split, grid: lg } = prepare(roi);
+    // a map is a picture: one grid over the whole raster, coarsened when it must be (prepareAny); its
+    // short-range blur then carries whatever the coarse split moved there, so the map stays consistent
+    const { split, grid: lg } = prepareAny(roi);
     const out = new Float32Array(nx * ny);
     if (split.lr.terms.length || !split.exactTerms) {
       const lr = buildLRField(lib, top, split, lg, writeOf, scene);

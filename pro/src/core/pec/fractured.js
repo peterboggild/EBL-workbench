@@ -153,7 +153,15 @@ export function makeCovered(topObjs, arraysIn) {
       if (x < A.bb.x1 || x > A.bb.x2 || y < A.bb.y1 || y > A.bb.y2) continue;
       let cand;
       if (A.Minv) { const [fi, fj] = apply(A.Minv, x, y); cand = []; for (let i = Math.floor(fi) - 1; i <= Math.floor(fi) + 1; i++) for (let j = Math.floor(fj) - 1; j <= Math.floor(fj) + 1; j++) if (i >= 0 && j >= 0 && i < r.cols && j < r.rows) cand.push([i, j]); }
-      else cand = r.cols * r.rows === 1 ? [[0, 0]] : [];
+      else if (r.cols * r.rows === 1) cand = [[0, 0]];
+      else if (r.rows === 1 || r.cols === 1) {
+        // a single row (or column) with no step on the other axis — a valid AREF whose lattice matrix is
+        // singular: the element index from the projection on the one step (before 2026-12-10 such an array
+        // had no candidates, so its shapes never saw each other as touching: no joints)
+        const s = r.rows === 1 ? r.colStep : r.rowStep, ss = s[0] * s[0] + s[1] * s[1];
+        const f = ss > 0 ? ((x - r.x) * s[0] + (y - r.y) * s[1]) / ss : 0, n = r.rows === 1 ? r.cols : r.rows;
+        cand = []; for (let i = Math.floor(f) - 1; i <= Math.floor(f) + 1; i++) if (i >= 0 && i < n) cand.push(r.rows === 1 ? [i, 0] : [0, i]);
+      } else cand = [];
       for (const [i, j] of cand) {
         const [lx, ly] = apply(A.Lin, x - (r.x + i * r.colStep[0] + j * r.rowStep[0]), y - (r.y + i * r.colStep[1] + j * r.rowStep[1]));
         for (let q = 0; q < A.objs.length; q++) if (!(self.arr === a && self.i === i && self.j === j && self.obj === q) && inObj(A.objs[q], lx, ly)) return true;
@@ -470,13 +478,49 @@ function* fractureSteps(project, options = {}, onProgress) {
     if (inner.length) queue({ polys: inner, self, full }, (r) => { for (const f of r.frags) addFrag(WT, f, null, null, dose, k, layer); addSamples(r.samples); });
     if (outer.length) addContextTop({ polys: outer, bb: bbOf(outer), dose: dose * k, layer });
   };
+  // ---- context classes by what an element can see (2026-12-10). Nothing reaches further than the long
+  // range's grid margin (0.75 × its reach: e^-9 of a Gaussian), so
+  //   • an array with nothing else within that distance is isolated, and along an axis of such an array whose
+  //     neighbouring elements are further apart than that, every element sees the same (only itself): the axis
+  //     is one class, however many elements it has (a wafer's chips 10 mm apart). Not without isolation: two
+  //     gratings 120 µm apart made one array by recoverArrays still sit among different neighbours (gate G5H);
+  //   • an isolated array's classes depend only on its own cell,
+  //     placement and array shape, so isolated arrays alike share their classes — one fractured cell, solved
+  //     once, referenced by all (the SQUID wafer: 8 rows of chips, 60 classes before → 1).
+  // o.shareClasses: false restores one class per array element position (the earlier behaviour).
+  const reach = 0.75 * probe.lrReach();
+  const sepBB = (a, b) => Math.max(b.x1 - a.x2, a.x1 - b.x2, b.y1 - a.y2, a.y1 - b.y2);
+  const growBB = (b, d) => ({ x1: b.x1 - d, y1: b.y1 - d, x2: b.x2 + d, y2: b.y2 + d });
+  const share = o.shareClasses !== false && !partial && !quickOnly;
+  const arrayInfo = arrays.map((A) => {
+    const r = A.r, cb = A.objs.length ? bbOf(A.objs.flatMap((ob) => ob.polys)) : null;
+    if (!cb || !share) return { freeI: false, freeJ: false, isolated: false };
+    const e00 = applyBBox(elementTransform(r, 0, 0), cb);
+    const freeI = r.cols > 1 && sepBB(e00, applyBBox(elementTransform(r, 1, 0), cb)) > reach;
+    const freeJ = r.rows > 1 && sepBB(e00, applyBBox(elementTransform(r, 0, 1), cb)) > reach;
+    return { freeI: freeI || r.cols === 1, freeJ: freeJ || r.rows === 1, isolated: false, ffI: freeI, ffJ: freeJ };
+  });
+  if (share) {
+    // isolation: the array's world box grown by the reach meets no other array's box and no top object
+    const boxes = arrays.map((A) => A.bb);
+    arrays.forEach((A, a) => {
+      if (!A.bb) return;
+      const g = growBB(A.bb, reach);
+      arrayInfo[a].isolated = boxes.every((b, q) => q === a || !b || sepBB(g, b) > 0) && topObjs.every((ob) => sepBB(g, ob.bb) > 0);
+    });
+    // an axis collapses only in an isolated array (a one-element axis is one class anyway)
+    for (const I of arrayInfo) if (!I.isolated) { I.freeI = I.freeI && !I.ffI; I.freeJ = I.freeJ && !I.ffJ; }
+  }
   // segments of each array, computed once: used to count the work and then to do it
-  const segsOf = arrays.map((A) => {
-    const r = A.r;
+  const segsOf = arrays.map((A, a) => {
+    const r = A.r, I = arrayInfo[a];
     const pitchI = Math.hypot(...r.colStep) || 1, pitchJ = Math.hypot(...r.rowStep) || 1;
     const ctxI = o.ctx ?? Math.max(1, Math.ceil(ctxDist / pitchI)), ctxJ = o.ctx ?? Math.max(1, Math.ceil(ctxDist / pitchJ));
-    return { segI: axisSegments(r.cols, ctxI, Math.max(1, Math.round(o.tile / pitchI))), segJ: axisSegments(r.rows, ctxJ, Math.max(1, Math.round(o.tile / pitchJ))) };
+    return { segI: I.freeI ? [[0, r.cols - 1]] : axisSegments(r.cols, ctxI, Math.max(1, Math.round(o.tile / pitchI))),
+      segJ: I.freeJ ? [[0, r.rows - 1]] : axisSegments(r.rows, ctxJ, Math.max(1, Math.round(o.tile / pitchJ))) };
   });
+  const shared = new Map();                                    // class signature → writing cell name
+  let placements = 0;
   const objTotal = Math.max(1, topObjs.length + arrays.reduce((t, A, a) => t + segsOf[a].segI.length * segsOf[a].segJ.length * A.objs.length, 0));
   let objDone = 0;
   const tickObj = () => { objDone++; report('fracture', 0.05 * objDone / objTotal, { objects: 0, objectsTotal: objTotal }); };
@@ -518,19 +562,30 @@ function* fractureSteps(project, options = {}, onProgress) {
         for (let q = 0; q < A.objs.length; q++) tickObj();
         continue;
       }
-      const T = elementTransform(r, ic, jc), Tinv = invert(T);
-      const cname = `${r.cell}~${a}_${i0}_${j0}`;
-      const cell = makeCell(cname); W.cells[cname] = cell;
-      A.objs.forEach((ob, q) => {
-        const wp = ob.polys.map((p) => p.map(([x, y]) => apply(T, x, y)));
-        queue({ polys: wp, self: { arr: a, i: ic, j: jc, obj: q } }, (r) => { for (const f of r.frags) addFrag(cell, f, T, Tinv, ob.dose, kref, ob.layer); addSamples(r.samples); });
-        tickObj();
-      });
+      // an isolated array's class: its cell, placement and (along an axis that interacts) its own shape and
+      // position; an axis whose elements cannot see each other drops out of the signature
+      const I = arrayInfo[a];
+      const sig = I.isolated ? [r.cell, r.rot, r.mag, !!r.mirrorX, kref, I.freeI ? '*' : `${r.cols}:${r.colStep}:${i0}-${i1}`, I.freeJ ? '*' : `${r.rows}:${r.rowStep}:${j0}-${j1}`].join('|') : null;
+      let cname = sig ? shared.get(sig) : null;
+      placements++;
+      if (cname) { for (let q = 0; q < A.objs.length; q++) tickObj(); }
+      else {
+        const T = elementTransform(r, ic, jc), Tinv = invert(T);
+        cname = `${r.cell}~${a}_${i0}_${j0}`;
+        const cell = makeCell(cname); W.cells[cname] = cell;
+        if (sig) shared.set(sig, cname);
+        A.objs.forEach((ob, q) => {
+          const wp = ob.polys.map((p) => p.map(([x, y]) => apply(T, x, y)));
+          queue({ polys: wp, self: { arr: a, i: ic, j: jc, obj: q } }, (r) => { for (const f of r.frags) addFrag(cell, f, T, Tinv, ob.dose, kref, ob.layer); addSamples(r.samples); });
+          tickObj();
+        });
+        nClasses++;
+      }
       // the sub-array: origin of element (i0, j0) with the cell's own placement
       const [ox, oy] = [r.x + i0 * r.colStep[0] + j0 * r.rowStep[0], r.y + i0 * r.colStep[1] + j0 * r.rowStep[1]];
       const ref = makeRef(cname, { x: ox, y: oy, rot: r.rot, mag: r.mag, mirrorX: r.mirrorX, cols: i1 - i0 + 1, rows: j1 - j0 + 1, colStep: r.colStep, rowStep: r.rowStep });
       if (kref !== 1) ref.doseScale = kref;
-      WT.refs.push(ref); nClasses++;
+      WT.refs.push(ref);
     }
   });
   {
@@ -726,7 +781,7 @@ function* fractureSteps(project, options = {}, onProgress) {
   return {
     library: W, method: longOnly ? 'fractured-lr' : 'fractured', params: { ...o, quickIn: undefined, packed: undefined, beta, ctxDist },
     classes, stats: {
-      fragments: nF, slivers: degenerate, shapes: nShapes, arrayClasses: nClasses, kinds,
+      fragments: nF, slivers: degenerate, shapes: nShapes, arrayClasses: nClasses, classPlacements: placements, lrIslands: LR.parts || 1, kinds,
       iterations: it, converged: err < o.tol, maxErr: err, held: { count: held, worst: heldWorst, at: heldAt, othersWorst: freeWorst }, maxErrQuant: Math.max(...Object.values(worst)), worst, history,
       doseRange: [lo, hi], capped, ms: Date.now() - t0, fit: contour ? 'contour' : 'control', samples: contour ? pts.length - nF : 0, outlineRms, outlineWorst,
       ...(recovered && recovered.stats.arrays ? { recovered: recovered.stats } : {}),
