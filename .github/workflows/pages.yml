@@ -1,0 +1,46 @@
+# The EBL Workbench page on GitHub Pages (https://peterboggild.github.io/EBL-workbench/): the landing page,
+# the browser version (app.html) and the tutorial videos from ebl-workbench/. Deployed for every release tag
+# (pro-v*), with the landing page's download links pointed at that release, so the page is always the
+# latest release; or by hand (Actions → EBL Workbench page → Run workflow) for a given tag.
+# The DEX site (dex-2dphys.github.io) only links here: its front-page card and /ebl-workbench/ redirect.
+name: EBL Workbench page
+
+on:
+  push:
+    tags: ['pro-v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release tag the page links its downloads to (e.g. pro-v1.8)'
+        required: true
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The page, linked to this release
+        run: |
+          v="${{ inputs.version || github.ref_name }}"
+          mkdir -p site && cp -r ebl-workbench/. site/
+          sed -i -E "s#releases/(download|tag)/pro-v[0-9.]+#releases/\1/$v#g; s#release pro-v[0-9.]+#release $v#g" site/index.html
+          grep -o "releases/[a-z]*/pro-v[0-9.]*" site/index.html | sort | uniq -c
+          du -sh site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
